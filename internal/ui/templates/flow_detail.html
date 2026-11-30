@@ -3,17 +3,31 @@
 <div class="page-head">
   <div>
     <div class="muted" style="font-size:12px;margin-bottom:4px"><a href="/flows">← Back to Flows</a></div>
-    <h1 class="page-title">{{.Flow.Name}}</h1>
+    <h1 class="page-title">{{.Flow.Name}} {{if .Paused}}<span class="badge badge-killed" style="vertical-align:middle;margin-left:6px">PAUSED</span>{{end}}</h1>
     <p class="page-sub">
       File: <span class="mono">{{.Flow.FilePath}}</span>
       {{if .Flow.Cron}}
         · Cron: <span class="badge badge-accent mono">{{.Flow.Cron}}</span>
-        · Next: <span class="mono">{{.NextRun}} ({{.StartsIn}})</span>
+        {{if .Paused}}
+          · Schedule: <span class="badge badge-killed">paused (manual runs allowed)</span>
+        {{else if .NextRun}}
+          · Next: <span class="mono">{{.NextRun}} ({{.StartsIn}})</span>
+        {{end}}
+      {{else if .Paused}}
+        · Schedule: <span class="badge badge-killed">paused (manual runs allowed)</span>
       {{end}}
     </p>
   </div>
   <div class="toolbar">
     <span class="badge badge-neutral">Read-Only</span>
+    <form method="POST" action="/flows/{{.Flow.FileName}}/toggle" style="margin:0">
+      <input type="hidden" name="paused" value="{{if .Paused}}false{{else}}true{{end}}">
+      {{if .Paused}}
+        <button type="submit" class="btn" title="Resume cron schedule">Resume Schedule</button>
+      {{else}}
+        <button type="submit" class="btn" title="Pause cron schedule (manual runs still work)">Pause Schedule</button>
+      {{end}}
+    </form>
     {{if .CanRun}}
     <form method="POST" action="/flows/{{.Flow.FileName}}/run" style="margin:0">
       <button type="submit" class="btn btn-primary">▶ Run Now</button>
@@ -23,6 +37,9 @@
   </div>
 </div>
 
+{{if .FlashMsg}}
+<div class="alert-success">{{.FlashMsg}}</div>
+{{end}}
 {{if .FlashErr}}
 <div class="alert-error">{{.FlashErr}}</div>
 {{end}}

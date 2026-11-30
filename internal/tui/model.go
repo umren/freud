@@ -14,6 +14,7 @@ import (
 	"freud/internal/auth"
 	"freud/internal/db"
 	"freud/internal/engine"
+	"freud/internal/service"
 )
 
 type tabID int
@@ -172,6 +173,18 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.setToast(fmt.Sprintf("Kill signal sent to %s", msg.runID), false)
 		return m, m.refreshCmd()
 
+	case flowPausedMsg:
+		if msg.err != nil {
+			m.setToast(fmt.Sprintf("Toggle pause failed: %v", msg.err), true)
+			return m, nil
+		}
+		if msg.paused {
+			m.setToast(fmt.Sprintf("Paused cron schedule for %s (manual runs allowed)", msg.name), false)
+		} else {
+			m.setToast(fmt.Sprintf("Resumed cron schedule for %s", msg.name), false)
+		}
+		return m, m.refreshCmd()
+
 	case tea.KeyMsg:
 		return m.handleKey(msg)
 	}
@@ -194,6 +207,8 @@ func (m *Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		case "r":
 			return m, m.triggerSelectedFlow()
+		case "p":
+			return m, m.toggleSelectedFlowPause()
 		case "g", "home":
 			m.yamlVP.GotoTop()
 			return m, nil
@@ -302,6 +317,33 @@ func (m *Model) killRunCmd(runID string) tea.Cmd {
 			_ = store.RecordAudit(context.Background(), auth.LocalActor(), "FLOW_KILL", runID, "tui", "")
 		}
 		return runKilledMsg{runID: runID, err: err}
+	}
+}
+
+func (m *Model) toggleSelectedFlowPause() tea.Cmd {
+	if len(m.snap.Flows) == 0 || m.flowIdx >= len(m.snap.Flows) {
+		return nil
+	}
+	entry := m.snap.Flows[m.flowIdx]
+	if entry.ParseErr != nil || entry.Workflow == nil {
+		m.setToast(fmt.Sprintf("Cannot pause %s: YAML parse error", entry.FileName), true)
+		return nil
+	}
+	if m.cfg.Store == nil {
+		m.setToast("Store is not configured", true)
+		return nil
+	}
+	store := m.cfg.Store
+	flowsDir := m.cfg.FlowsDir
+	nextPaused := !m.snap.PausedFlows[entry.FileName]
+	fileName := entry.FileName
+	wfName := entry.Workflow.Name
+	return func() tea.Msg {
+		state, err := service.SetFlowPaused(context.Background(), store, flowsDir, fileName, false, nextPaused, auth.LocalActor(), "tui")
+		if err != nil {
+			return flowPausedMsg{file: fileName, name: wfName, paused: nextPaused, err: err}
+		}
+		return flowPausedMsg{file: state.File, name: state.Name, paused: state.Paused}
 	}
 }
 
@@ -496,9 +538,9 @@ func (m *Model) renderFooter() string {
 		hints = append(hints, styleKeyHint.Render("↑/↓")+" select", styleKeyHint.Render("Enter")+" logs", styleKeyHint.Render("k")+" kill")
 	case tabFlows:
 		if m.flowFullCode {
-			hints = append(hints, styleKeyHint.Render("↑/↓ PgUp/PgDn g/G")+" scroll", styleKeyHint.Render("r")+" run", styleKeyHint.Render("v/Esc")+" close YAML")
+			hints = append(hints, styleKeyHint.Render("↑/↓ PgUp/PgDn g/G")+" scroll", styleKeyHint.Render("r")+" run", styleKeyHint.Render("p")+" pause", styleKeyHint.Render("v/Esc")+" close YAML")
 		} else {
-			hints = append(hints, styleKeyHint.Render("↑/↓")+" select", styleKeyHint.Render("v/Enter")+" full YAML", styleKeyHint.Render("r")+" run flow")
+			hints = append(hints, styleKeyHint.Render("↑/↓")+" select", styleKeyHint.Render("v/Enter")+" full YAML", styleKeyHint.Render("p")+" pause/resume", styleKeyHint.Render("r")+" run flow")
 		}
 	case tabExecutions:
 		if m.selectedRunID == "" {

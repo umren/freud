@@ -28,6 +28,7 @@ type FlowSummary struct {
 	File        string     `json:"file"`
 	Name        string     `json:"name,omitempty"`
 	Cron        string     `json:"cron,omitempty"`
+	Paused      bool       `json:"paused"`
 	Concurrency int        `json:"concurrency,omitempty"`
 	NextRun     string     `json:"next_run,omitempty"`
 	TasksCount  int        `json:"tasks_count"`
@@ -56,6 +57,7 @@ type FlowDetail struct {
 	File        string      `json:"file"`
 	Name        string      `json:"name"`
 	Cron        string      `json:"cron,omitempty"`
+	Paused      bool        `json:"paused"`
 	Concurrency int         `json:"concurrency,omitempty"`
 	NextRun     string      `json:"next_run,omitempty"`
 	Tasks       []FlowTask  `json:"tasks"`
@@ -202,11 +204,16 @@ func ListFlows(ctx context.Context, store *db.Store, flowsDir string) ([]FlowSum
 	if err != nil {
 		return nil, err
 	}
+	pausedFlows, err := store.ListPausedFlows(ctx)
+	if err != nil {
+		return nil, err
+	}
 
 	now := time.Now()
 	flows := make([]FlowSummary, 0, len(entries))
 	for _, e := range entries {
-		item := FlowSummary{File: e.FileName}
+		paused := pausedFlows[e.FileName]
+		item := FlowSummary{File: e.FileName, Paused: paused}
 		if e.ParseErr != nil {
 			item.ParseError = e.ParseErr.Error()
 			flows = append(flows, item)
@@ -217,7 +224,9 @@ func ListFlows(ctx context.Context, store *db.Store, flowsDir string) ([]FlowSum
 		item.Cron = wf.Cron
 		item.Concurrency = wf.Concurrency
 		item.TasksCount = len(wf.Tasks)
-		item.NextRun = nextCronUTC(wf.Cron, now)
+		if !paused {
+			item.NextRun = nextCronUTC(wf.Cron, now)
+		}
 		if last, ok := latestRuns[wf.Name]; ok {
 			v := ToExecution(last)
 			item.LastRun = &v
@@ -230,6 +239,10 @@ func ListFlows(ctx context.Context, store *db.Store, flowsDir string) ([]FlowSum
 // GetFlowDetail returns full workflow metadata, task graph definitions, raw YAML, and recent runs.
 func GetFlowDetail(ctx context.Context, store *db.Store, flowsDir, target string, allowByName bool, recentLimit int) (*FlowDetail, error) {
 	matched, err := FindFlow(flowsDir, target, allowByName)
+	if err != nil {
+		return nil, err
+	}
+	paused, err := store.IsFlowPaused(ctx, matched.FileName)
 	if err != nil {
 		return nil, err
 	}
@@ -260,15 +273,50 @@ func GetFlowDetail(ctx context.Context, store *db.Store, flowsDir, target string
 		recent = append(recent, ToExecution(rec))
 	}
 
+	nextRun := ""
+	if !paused {
+		nextRun = nextCronUTC(matched.Workflow.Cron, time.Now())
+	}
+
 	return &FlowDetail{
 		File:        matched.FileName,
 		Name:        matched.Workflow.Name,
 		Cron:        matched.Workflow.Cron,
+		Paused:      paused,
 		Concurrency: matched.Workflow.Concurrency,
-		NextRun:     nextCronUTC(matched.Workflow.Cron, time.Now()),
+		NextRun:     nextRun,
 		Tasks:       tasks,
 		RawYAML:     matched.RawYAML,
 		RecentRuns:  recent,
+	}, nil
+}
+
+// FlowPauseState describes a workflow's schedule pause status after a pause/resume change.
+type FlowPauseState struct {
+	File   string `json:"file"`
+	Name   string `json:"name"`
+	Paused bool   `json:"paused"`
+}
+
+// SetFlowPaused updates whether a workflow's cron schedule is paused and records an audit event.
+// Manual runs remain allowed while a workflow is paused.
+func SetFlowPaused(ctx context.Context, store *db.Store, flowsDir, target string, allowByName, paused bool, actor, source string) (*FlowPauseState, error) {
+	matched, err := FindFlow(flowsDir, target, allowByName)
+	if err != nil {
+		return nil, err
+	}
+	if err := store.SetFlowPaused(ctx, matched.FileName, paused); err != nil {
+		return nil, err
+	}
+	action := "FLOW_RESUMED"
+	if paused {
+		action = "FLOW_PAUSED"
+	}
+	_ = store.RecordAudit(ctx, actor, action, matched.Workflow.Name, source, "file="+matched.FileName)
+	return &FlowPauseState{
+		File:   matched.FileName,
+		Name:   matched.Workflow.Name,
+		Paused: paused,
 	}, nil
 }
 

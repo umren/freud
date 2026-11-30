@@ -46,6 +46,11 @@ func (s *Server) buildDashboardData(r *http.Request) (dashboardViewData, error) 
 		return dashboardViewData{}, err
 	}
 
+	pausedFlows, err := s.store.ListPausedFlows(ctx)
+	if err != nil {
+		return dashboardViewData{}, err
+	}
+
 	now := time.Now()
 	var upcoming []upcomingScheduleView
 	validFlows := 0
@@ -54,7 +59,7 @@ func (s *Server) buildDashboardData(r *http.Request) (dashboardViewData, error) 
 			continue
 		}
 		validFlows++
-		if e.Workflow.Cron == "" {
+		if e.Workflow.Cron == "" || pausedFlows[e.FileName] {
 			continue
 		}
 		sched, err := cron.Parse(e.Workflow.Cron)

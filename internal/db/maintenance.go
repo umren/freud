@@ -2,6 +2,7 @@ package db
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"os"
 	"strings"
@@ -75,6 +76,70 @@ func (s *Store) DeleteSettingsByPrefix(ctx context.Context, prefix string) error
 		return fmt.Errorf("delete settings %q: %w", prefix, err)
 	}
 	return nil
+}
+
+// DeleteSetting removes a single setting row by exact key name.
+func (s *Store) DeleteSetting(ctx context.Context, key string) error {
+	if _, err := s.db.ExecContext(ctx, s.rebind(`DELETE FROM settings WHERE key_name = ?`), key); err != nil {
+		return fmt.Errorf("delete setting %q: %w", key, err)
+	}
+	return nil
+}
+
+const flowPausedSettingPrefix = "flow_paused:"
+
+// ListPausedFlows returns a set of workflow filenames whose cron schedule is currently paused.
+func (s *Store) ListPausedFlows(ctx context.Context) (map[string]bool, error) {
+	if s == nil {
+		return nil, nil
+	}
+	kv, err := s.GetSettingsByPrefix(ctx, flowPausedSettingPrefix)
+	if err != nil {
+		return nil, err
+	}
+	paused := make(map[string]bool, len(kv))
+	for k, v := range kv {
+		if v == "1" || strings.EqualFold(v, "true") {
+			fileName := strings.TrimPrefix(k, flowPausedSettingPrefix)
+			if fileName != "" {
+				paused[fileName] = true
+			}
+		}
+	}
+	return paused, nil
+}
+
+// IsFlowPaused reports whether the workflow file's cron schedule is currently paused.
+func (s *Store) IsFlowPaused(ctx context.Context, fileName string) (bool, error) {
+	if s == nil || strings.TrimSpace(fileName) == "" {
+		return false, nil
+	}
+	var val string
+	err := s.db.QueryRowContext(
+		ctx,
+		s.rebind(`SELECT val FROM settings WHERE key_name = ?`),
+		flowPausedSettingPrefix+strings.TrimSpace(fileName),
+	).Scan(&val)
+	if err == sql.ErrNoRows {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("check paused state for %q: %w", fileName, err)
+	}
+	return val == "1" || strings.EqualFold(val, "true"), nil
+}
+
+// SetFlowPaused persists or clears the paused schedule state for a workflow filename.
+func (s *Store) SetFlowPaused(ctx context.Context, fileName string, paused bool) error {
+	clean := strings.TrimSpace(fileName)
+	if clean == "" {
+		return fmt.Errorf("workflow filename must not be empty")
+	}
+	key := flowPausedSettingPrefix + clean
+	if paused {
+		return s.UpsertSetting(ctx, key, "1")
+	}
+	return s.DeleteSetting(ctx, key)
 }
 
 // GetStorageCounts returns table row counts and (for file-backed SQLite) total DB/WAL/SHM bytes on disk.

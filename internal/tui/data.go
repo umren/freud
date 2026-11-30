@@ -47,6 +47,7 @@ type snapshot struct {
 	SuccessRate  string
 	FlowCount    int
 	Flows        []workflow.WorkflowEntry
+	PausedFlows  map[string]bool
 	LatestByFlow map[string]db.RunRecord
 	Upcoming     []upcomingSchedule
 	Runs         []db.RunRecord
@@ -72,6 +73,13 @@ type runStartedMsg struct {
 type runKilledMsg struct {
 	runID string
 	err   error
+}
+
+type flowPausedMsg struct {
+	file   string
+	name   string
+	paused bool
+	err    error
 }
 
 type tickMsg time.Time
@@ -112,13 +120,20 @@ func loadSnapshotCmd(store *db.Store, flowsDir, statusFilter, selectedRunID, aud
 		}
 		out.LatestByFlow = latest
 
+		pausedFlows, err := store.ListPausedFlows(ctx)
+		if err != nil {
+			out.Err = err
+			return snapshotMsg{snap: out}
+		}
+		out.PausedFlows = pausedFlows
+
 		now := time.Now()
 		for _, entry := range entries {
 			if entry.Workflow == nil {
 				continue
 			}
 			out.FlowCount++
-			if entry.Workflow.Cron == "" {
+			if entry.Workflow.Cron == "" || pausedFlows[entry.FileName] {
 				continue
 			}
 			sched, err := cron.Parse(entry.Workflow.Cron)

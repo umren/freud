@@ -35,7 +35,8 @@ Freud (`v1.0`, production-ready) is a single-binary Go container workflow orches
 4. **Authentication, Scopes & Audit**
    - `freud run` and `freud tui` run passwordless locally as `auth.LocalActor()`.
    - Remote REST API (`/api/v1/*`) and HTTP MCP (`/mcp`) authenticate with `Authorization: Bearer frd_<token>` (generated in Dream UI `/api` or `POST /api/v1/tokens`) and record every action into `triggered_by` and `audit_logs`.
-   - API tokens support three hierarchical scopes: `read` (inspect only), `run` (default — also run/kill/sync flows), and `write` (required together with an `admin` account for `agent_madness` file mutations and user/token/maintenance admin mutations).
+   - API tokens support three hierarchical scopes: `read` (inspect only), `run` (default — also run/kill/pause/resume/sync flows via REST `/api/v1/flows/{file}/pause|resume` and MCP `set_flow_paused`), and `write` (required together with an `admin` account for `agent_madness` file mutations and user/token/maintenance admin mutations).
+   - Pausing a flow (`paused: true`) disables only automatic cron scheduling; manual triggers (`run_flow`, `POST /api/v1/flows/{file}/run`, Dream UI, TUI, CLI, subflows) remain allowed.
 
 ## Verification Commands
 

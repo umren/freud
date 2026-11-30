@@ -519,4 +519,29 @@ func TestMCPAgentMadnessAndTokenScopes(t *testing.T) {
 	if err != nil || len(runLogs) == 0 || !strings.Contains(runLogs[0].Details.String, "env_keys=SECRET,TARGET_DATE") || strings.Contains(runLogs[0].Details.String, "topsecret_mcp") {
 		t.Fatalf("unexpected FLOW_RUN audit details for MCP per-run env: %+v err=%v", runLogs, err)
 	}
+
+	// set_flow_paused: requires run scope; pauses cron schedule while manual run_flow still succeeds.
+	if msg, failed := callMCPTool(t, srvOn, readCtx, "set_flow_paused", map[string]any{"file": "mcp.yaml", "paused": true}); !failed || !strings.Contains(msg, "scope") {
+		t.Fatalf("expected read token blocked from set_flow_paused, got failed=%v msg=%s", failed, msg)
+	}
+	if txt, failed := callMCPTool(t, srvOn, runCtx, "set_flow_paused", map[string]any{"file": "mcp-base", "paused": true}); failed || !strings.Contains(txt, `"paused": true`) {
+		t.Fatalf("expected set_flow_paused pause ok, got failed=%v txt=%s", failed, txt)
+	}
+	if txt, failed := callMCPTool(t, srvOn, readCtx, "get_flow", map[string]any{"file": "mcp.yaml"}); failed || !strings.Contains(txt, `"paused": true`) {
+		t.Fatalf("expected paused=true in get_flow, got failed=%v txt=%s", failed, txt)
+	}
+	// Manual run_flow still succeeds while paused!
+	if txt, failed := callMCPTool(t, srvOn, runCtx, "run_flow", map[string]any{"file": "mcp.yaml"}); failed || !strings.Contains(txt, `"run_id"`) {
+		t.Fatalf("expected manual run_flow of paused flow to succeed, got failed=%v txt=%s", failed, txt)
+	}
+	srvOn.Wait()
+	if txt, failed := callMCPTool(t, srvOn, runCtx, "set_flow_paused", map[string]any{"file": "mcp.yaml", "paused": false}); failed || !strings.Contains(txt, `"paused": false`) {
+		t.Fatalf("expected set_flow_paused resume ok, got failed=%v txt=%s", failed, txt)
+	}
+	for _, action := range []string{"FLOW_PAUSED", "FLOW_RESUMED"} {
+		logs, _, err := store.ListAuditLogsPage(context.Background(), db.AuditQuery{Action: action, Limit: 5})
+		if err != nil || len(logs) == 0 || logs[0].Source != "mcp" {
+			t.Fatalf("expected MCP audit log for %s, err=%v logs=%+v", action, err, logs)
+		}
+	}
 }

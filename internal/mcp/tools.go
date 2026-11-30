@@ -84,6 +84,26 @@ func (s *Server) registerTools() {
 	}, s.toolRunFlow)
 
 	s.registerTool(ToolDefinition{
+		Name:        "set_flow_paused",
+		Description: "Pause or resume automatic cron scheduling for a workflow. Manual runs (run_flow, UI, API, TUI, CLI, subflows) still work while paused.",
+		InputSchema: map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"file": map[string]any{
+					"type":        "string",
+					"description": "Workflow filename (e.g. etl-example.yaml) or workflow name.",
+				},
+				"paused": map[string]any{
+					"type":        "boolean",
+					"description": "True to pause cron scheduling, false to resume cron scheduling.",
+				},
+			},
+			"required":             []string{"file", "paused"},
+			"additionalProperties": false,
+		},
+	}, s.toolSetFlowPaused)
+
+	s.registerTool(ToolDefinition{
 		Name:        "list_executions",
 		Description: "List paginated workflow executions ordered newest-first with aggregate status statistics.",
 		InputSchema: map[string]any{
@@ -322,6 +342,24 @@ func (s *Server) toolGetFlow(ctx context.Context, raw json.RawMessage) (any, err
 		return nil, err
 	}
 	return service.GetFlowDetail(ctx, s.store, s.cfg.FlowsDir, args.File, true, 10)
+}
+
+func (s *Server) toolSetFlowPaused(ctx context.Context, raw json.RawMessage) (any, error) {
+	actor, err := s.authorizeScope(ctx, auth.TokenScopeRun)
+	if err != nil {
+		return nil, err
+	}
+	var args struct {
+		File   string `json:"file"`
+		Paused *bool  `json:"paused"`
+	}
+	if err := decodeArgs(raw, &args); err != nil {
+		return nil, err
+	}
+	if args.Paused == nil {
+		return nil, fmt.Errorf("paused boolean is required")
+	}
+	return service.SetFlowPaused(ctx, s.store, s.cfg.FlowsDir, args.File, true, *args.Paused, actor.Username, "mcp")
 }
 
 func (s *Server) toolRunFlow(ctx context.Context, raw json.RawMessage) (any, error) {

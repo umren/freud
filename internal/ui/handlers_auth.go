@@ -612,9 +612,9 @@ func clientRateKey(r *http.Request, username string) string {
 
 func auditActionSlug(action string) string {
 	switch strings.ToUpper(strings.TrimSpace(action)) {
-	case "FLOW_RUN", "SETUP_ADMIN", "USER_CREATED", "TOKEN_CREATED", "FLOW_SYNC", "RETENTION_CLEANUP", "FLOW_SAVED", "INCLUDE_SAVED":
+	case "FLOW_RUN", "FLOW_RESUMED", "SETUP_ADMIN", "USER_CREATED", "TOKEN_CREATED", "FLOW_SYNC", "RETENTION_CLEANUP", "FLOW_SAVED", "INCLUDE_SAVED":
 		return "success"
-	case "FLOW_KILL", "USER_DELETED", "TOKEN_REVOKED", "FLOW_SYNC_FAILED", "CACHE_CLEARED", "FLOW_DELETED", "INCLUDE_DELETED":
+	case "FLOW_KILL", "FLOW_PAUSED", "USER_DELETED", "TOKEN_REVOKED", "FLOW_SYNC_FAILED", "CACHE_CLEARED", "FLOW_DELETED", "INCLUDE_DELETED":
 		return "killed"
 	case "LOGIN", "PASSWORD_CHANGED", "RETENTION_UPDATED":
 		return "running"

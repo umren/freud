@@ -524,3 +524,51 @@ func TestStoreMaintenanceCleanup(t *testing.T) {
 		t.Fatalf("Vacuum: %v", err)
 	}
 }
+
+func TestStoreFlowPauseSettings(t *testing.T) {
+	store, err := Open(filepath.Join(t.TempDir(), "pause.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	ctx := context.Background()
+	paused, err := store.IsFlowPaused(ctx, "etl.yaml")
+	if err != nil || paused {
+		t.Fatalf("expected unpaused by default, got paused=%v err=%v", paused, err)
+	}
+
+	if err := store.SetFlowPaused(ctx, "etl.yaml", true); err != nil {
+		t.Fatalf("SetFlowPaused true: %v", err)
+	}
+	if err := store.SetFlowPaused(ctx, " daily.yaml ", true); err != nil {
+		t.Fatalf("SetFlowPaused daily true: %v", err)
+	}
+
+	paused, err = store.IsFlowPaused(ctx, "etl.yaml")
+	if err != nil || !paused {
+		t.Fatalf("expected etl.yaml paused, got paused=%v err=%v", paused, err)
+	}
+	all, err := store.ListPausedFlows(ctx)
+	if err != nil {
+		t.Fatalf("ListPausedFlows: %v", err)
+	}
+	if !all["etl.yaml"] || !all["daily.yaml"] || len(all) != 2 {
+		t.Fatalf("unexpected paused map: %+v", all)
+	}
+
+	if err := store.SetFlowPaused(ctx, "etl.yaml", false); err != nil {
+		t.Fatalf("SetFlowPaused false: %v", err)
+	}
+	paused, err = store.IsFlowPaused(ctx, "etl.yaml")
+	if err != nil || paused {
+		t.Fatalf("expected etl.yaml resumed, got paused=%v err=%v", paused, err)
+	}
+	all, err = store.ListPausedFlows(ctx)
+	if err != nil {
+		t.Fatalf("ListPausedFlows after resume: %v", err)
+	}
+	if all["etl.yaml"] || !all["daily.yaml"] || len(all) != 1 {
+		t.Fatalf("unexpected paused map after resume: %+v", all)
+	}
+}

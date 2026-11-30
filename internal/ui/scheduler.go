@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"freud/internal/cron"
+	"freud/internal/db"
 	"freud/internal/engine"
 	"freud/internal/term"
 	"freud/internal/workflow"
@@ -23,6 +24,7 @@ type FlowRunner interface {
 // and prevents overlapping runs of the same flow.
 type Scheduler struct {
 	runner   FlowRunner
+	store    *db.Store
 	flowsDir string
 	out      io.Writer
 	errOut   io.Writer
@@ -51,6 +53,11 @@ func (s *Scheduler) SetOutput(out, errOut io.Writer) {
 	s.errOut = errOut
 }
 
+// SetStore configures an optional DB store used to skip paused flows on cron ticks.
+func (s *Scheduler) SetStore(store *db.Store) {
+	s.store = store
+}
+
 func (s *Scheduler) stdout() io.Writer {
 	if s.out != nil {
 		return s.out
@@ -68,6 +75,13 @@ func (s *Scheduler) stderr() io.Writer {
 // StartScheduler runs the cron scheduler loop until ctx is canceled and waits for active runs.
 func StartScheduler(ctx context.Context, runner FlowRunner, flowsDir string) {
 	NewScheduler(runner, flowsDir).Run(ctx)
+}
+
+// StartSchedulerWithStore runs the cron scheduler with a DB store to honor paused flow state.
+func StartSchedulerWithStore(ctx context.Context, runner FlowRunner, store *db.Store, flowsDir string) {
+	sched := NewScheduler(runner, flowsDir)
+	sched.SetStore(store)
+	sched.Run(ctx)
 }
 
 // Run ticks every 15 seconds, dispatching matching cron flows concurrently, and waits for
@@ -96,11 +110,22 @@ func (s *Scheduler) tick(ctx context.Context, now time.Time) {
 		return
 	}
 
+	var pausedFlows map[string]bool
+	if s.store != nil {
+		if pf, pfErr := s.store.ListPausedFlows(ctx); pfErr != nil {
+			errOut := s.stderr()
+			ec := term.ColorEnabledWriter(errOut)
+			fmt.Fprintf(errOut, "%s Failed to check paused flows: %v\n", term.Tag(ec, "scheduler"), pfErr)
+		} else {
+			pausedFlows = pf
+		}
+	}
+
 	currentMinute := now.Truncate(time.Minute)
 	minuteKey := currentMinute.Format("2006-01-02T15:04")
 
 	for _, entry := range entries {
-		if entry.Workflow == nil || entry.Workflow.Cron == "" {
+		if entry.Workflow == nil || entry.Workflow.Cron == "" || pausedFlows[entry.FileName] {
 			continue
 		}
 		sched, err := cron.Parse(entry.Workflow.Cron)

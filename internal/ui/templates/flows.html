@@ -9,6 +9,9 @@
 {{if .SyncMsg}}
 <div class="alert-success">{{.SyncMsg}}</div>
 {{end}}
+{{if .FlashMsg}}
+<div class="alert-success">{{.FlashMsg}}</div>
+{{end}}
 {{if .SyncErr}}
 <div class="alert-error">{{.SyncErr}}</div>
 {{end}}
@@ -85,12 +88,12 @@
           <th>Cron Schedule</th>
           <th>Next Run</th>
           <th>Last Execution</th>
-          {{if .CanRun}}<th></th>{{end}}
+          <th style="text-align:right">Actions</th>
         </tr>
       </thead>
       <tbody>
         {{range .Flows}}
-        <tr x-show="q === '' || '{{.SearchKey}}'.includes(q.toLowerCase())">
+        <tr x-show="q === '' || '{{.SearchKey}}'.includes(q.toLowerCase())"{{if .Paused}} style="opacity:0.78"{{end}}>
           <td>
             {{if .ParseErr}}
               <span class="badge badge-failed">INVALID</span>
@@ -98,6 +101,9 @@
               <div class="muted" style="font-size:12px;margin-top:4px">{{.ParseErr}}</div>
             {{else}}
               <a href="/flows/{{.FileName}}"><strong>{{.Name}}</strong></a>
+              {{if .Paused}}
+                <span class="badge badge-killed" style="margin-left:6px" title="Cron schedule paused; manual runs still allowed">PAUSED</span>
+              {{end}}
             {{end}}
           </td>
           <td class="mono muted">{{.FileName}}</td>
@@ -110,7 +116,9 @@
             {{end}}
           </td>
           <td class="mono muted">
-            {{if .NextRun}}
+            {{if .Paused}}
+              <span class="badge badge-killed">paused</span>
+            {{else if .NextRun}}
               {{.NextRun}} <span style="font-size:11px">({{.StartsIn}})</span>
             {{else}}
               —
@@ -124,17 +132,26 @@
               <span class="muted">never run</span>
             {{end}}
           </td>
-          {{if $.CanRun}}
           <td style="text-align:right;white-space:nowrap">
             {{if not .ParseErr}}
+            <form method="POST" action="/flows/{{.FileName}}/toggle" style="display:inline">
+              <input type="hidden" name="return_to" value="flows">
+              <input type="hidden" name="paused" value="{{if .Paused}}false{{else}}true{{end}}">
+              {{if .Paused}}
+                <button type="submit" class="btn" style="padding:3px 9px;font-size:11px" title="Resume cron schedule">Resume</button>
+              {{else}}
+                <button type="submit" class="btn" style="padding:3px 9px;font-size:11px" title="Pause cron schedule (manual runs still work)">Pause</button>
+              {{end}}
+            </form>
+            {{if $.CanRun}}
             <form method="POST" action="/flows/{{.FileName}}/run" style="display:inline">
               <input type="hidden" name="return_to" value="flows">
               <button type="submit" class="btn btn-primary" style="padding:3px 9px;font-size:11px">▶ Run</button>
             </form>
             <button type="button" class="btn" style="padding:3px 8px;font-size:11px" @click="paramFlow = '{{.FileName}}'; rows = [{k: '', v: ''}]" title="Run with parameters">⚙</button>
             {{end}}
+            {{end}}
           </td>
-          {{end}}
         </tr>
         {{end}}
       </tbody>

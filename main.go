@@ -386,7 +386,7 @@ func runDreamCmd(args []string) error {
 	}
 
 	if cfg.Dream.Scheduler {
-		go ui.StartScheduler(ctx, rt.eng, cfg.FlowsDir)
+		go ui.StartSchedulerWithStore(ctx, rt.eng, rt.store, cfg.FlowsDir)
 		fmt.Printf("%s Cron scheduler enabled (watching %s)\n", term.Tag(c, "scheduler"), term.Key(c, cfg.FlowsDir+"/"))
 	}
 
@@ -443,6 +443,7 @@ func runTUICmd(args []string) error {
 
 	if cfg.TUI.Scheduler {
 		sched := ui.NewScheduler(rt.eng, cfg.FlowsDir)
+		sched.SetStore(rt.store)
 		sched.SetOutput(io.Discard, io.Discard)
 		go sched.Run(ctx)
 	}

@@ -116,11 +116,11 @@ On the very first launch with authentication enabled (when no admin exists), ope
 Dream Web UI pages:
 
 - **Dashboard (`/`)**: execution stats, success rate, upcoming cron schedules, and recent runs (auto-refreshes via HTMX).
-- **Flows (`/flows`, `/flows/{file}`)**: discovered YAML flows, Git sync card & **Sync Now**, cron schedule & next run, SVG dependency graph, syntax-highlighted YAML viewer, 1-click **Run**, and **Run with Env** parameter form.
+- **Flows (`/flows`, `/flows/{file}`)**: discovered YAML flows, Git sync card & **Sync Now**, cron schedule & pause/resume toggle (pauses automatic cron triggers only while keeping manual runs enabled), SVG dependency graph, syntax-highlighted YAML viewer, 1-click **Run**, and **Run with Env** parameter form.
 - **Executions (`/executions`, `/executions/{id}`)**: paginated run history, status filter, search, `triggered_by`, streaming task logs, Gantt timeline, execution DAG, and **Kill** button.
 - **Includes (`/includes`)**: file browser and viewer for `includes/`.
 - **API (`/api`)**: interactive endpoint & MCP tool reference plus personal API token generator (`read` / `run` / `write` scopes) and revocation table.
-- **Users & Audit (`/audit`)**: paginated audit trail (`SETUP_ADMIN`, `LOGIN`, `LOGOUT`, `FLOW_RUN`, `FLOW_KILL`, `FLOW_SAVED`, `FLOW_DELETED`, `INCLUDE_SAVED`, `INCLUDE_DELETED`, `USER_CREATED`, `USER_DELETED`, `PASSWORD_CHANGED`, `TOKEN_CREATED`, `TOKEN_REVOKED`, `FLOW_SYNC`, `FLOW_SYNC_FAILED`, `RETENTION_CLEANUP`, `RETENTION_UPDATED`, `CACHE_CLEARED`), password updates, and admin user management.
+- **Users & Audit (`/audit`)**: paginated audit trail (`SETUP_ADMIN`, `LOGIN`, `LOGOUT`, `FLOW_RUN`, `FLOW_KILL`, `FLOW_PAUSED`, `FLOW_RESUMED`, `FLOW_SAVED`, `FLOW_DELETED`, `INCLUDE_SAVED`, `INCLUDE_DELETED`, `USER_CREATED`, `USER_DELETED`, `PASSWORD_CHANGED`, `TOKEN_CREATED`, `TOKEN_REVOKED`, `FLOW_SYNC`, `FLOW_SYNC_FAILED`, `RETENTION_CLEANUP`, `RETENTION_UPDATED`, `CACHE_CLEARED`), password updates, and admin user management.
 - **Maintenance (`/maintenance`)**: storage metrics (DB rows & SQLite size, `workspaces/` size, Docker cache images), live retention policy controls, **Run Cleanup Now**, and Docker cache clearing.
 
 ### Local MCP Server (`freud mcp`)
@@ -356,14 +356,16 @@ curl -s -H "Authorization: Bearer $FREUD_TOKEN" http://localhost:4321/api/v1/flo
 | `GET` | `/api/v1/me` | `read` | Current authenticated user (`username`, `is_admin`, `created_at`) |
 | `GET` | `/api/v1/context` | `read` | `.env` variable **names** only, counts, `agent_madness` / `writable_*` flags, sync status |
 | `GET` | `/api/v1/spec` | `read` | Canonical workflow YAML specification (`?format=raw` for Markdown) |
-| `GET` | `/api/v1/flows` | `read` | List discovered workflows in `flows/` with cron schedule, `concurrency`, and latest run |
+| `GET` | `/api/v1/flows` | `read` | List discovered workflows in `flows/` with cron schedule, `paused` flag, `concurrency`, and latest run |
 | `POST` | `/api/v1/flows/validate` | `read` | Validate a workflow YAML draft (`{"yaml"}`) without saving to disk |
 | `GET` | `/api/v1/flows/sync` | `read` | Current Git sync status, branch, commit SHA, and last error |
 | `POST` | `/api/v1/flows/sync` | `run` | Trigger Git repository sync immediately |
-| `GET` | `/api/v1/flows/{file}` | `read` | Flow details (`concurrency`, task `when`/`if`/`timeout`/`retries`/`retry_delay`), raw YAML, and recent runs |
+| `GET` | `/api/v1/flows/{file}` | `read` | Flow details (`paused`, `concurrency`, task `when`/`if`/`timeout`/`retries`/`retry_delay`), raw YAML, and recent runs |
 | `PUT` | `/api/v1/flows/{file}` | **Admin + `write`** | Create/update flat `.yaml`/`.yml` flow (`{"yaml"}`, validated before atomic write; requires `agent_madness=true`, Git sync off) |
 | `DELETE` | `/api/v1/flows/{file}` | **Admin + `write`** | Delete flow YAML file (requires `agent_madness=true`, Git sync off) |
-| `POST` | `/api/v1/flows/{file}/run` | `run` | Start workflow asynchronously (`202 Accepted` with `run_id`; optional body `{"env": {"KEY":"VAL"}}`) |
+| `POST` | `/api/v1/flows/{file}/run` | `run` | Start workflow asynchronously (`202 Accepted` with `run_id`; optional body `{"env": {"KEY":"VAL"}}`; still works while paused) |
+| `POST` | `/api/v1/flows/{file}/pause` | `run` | Pause automatic cron scheduling for this flow (manual runs remain allowed; records `FLOW_PAUSED`) |
+| `POST` | `/api/v1/flows/{file}/resume` | `run` | Resume automatic cron scheduling for this flow (records `FLOW_RESUMED`) |
 | `GET` | `/api/v1/includes` | `read` | List shared files under `includes/` |
 | `GET` | `/api/v1/includes/{path}` | `read` | Read a shared file under `includes/` safely (max 512 KiB, no symlinks/traversal) |
 | `PUT` | `/api/v1/includes/{path}` | **Admin + `write`** | Create/update shared file in `includes/` (`{"content"}`, max 512 KiB; requires `agent_madness=true`, Git sync off) |
@@ -425,13 +427,14 @@ Freud embeds a zero-dependency **MCP JSON-RPC 2.0 server** supporting both **loc
 
 - **Tools**:
   - `get_context` (`{}`) — `.env` key **names** only (never values), counts, `agent_madness` / `writable_flows` / `writable_includes` / `write_block_reason`, Git sync status, and spec URI
-  - `list_flows` (`{}`) — list discovered YAML workflows, cron schedules, and latest run status
-  - `get_flow` (`{file}`) — tasks, dependencies, raw YAML, and recent runs
+  - `list_flows` (`{}`) — list discovered YAML workflows, cron schedules, `paused` state, and latest run status
+  - `get_flow` (`{file}`) — tasks, dependencies, `paused` state, raw YAML, and recent runs
   - `validate_flow` (`{yaml}`) — validate a workflow YAML draft without writing to disk
   - `save_flow` (`{file, yaml}`) / `delete_flow` (`{file}`) — create/update/delete workflows (`agent_madness`, admin + `write` scope, Git sync off)
   - `list_includes` (`{}`) / `get_include` (`{path}`) — list and read shared files in `includes/`
   - `save_include` (`{path, content}`) / `delete_include` (`{path}`) — create/update/delete files in `includes/` (`agent_madness`, admin + `write` scope, Git sync off)
-  - `run_flow` (`{file, env?, wait?, timeout_seconds?, tail_lines?}`) — trigger workflow with optional per-run `env` overrides; optionally wait up to 300s (`run` scope)
+  - `run_flow` (`{file, env?, wait?, timeout_seconds?, tail_lines?}`) — trigger workflow with optional per-run `env` overrides; optionally wait up to 300s (`run` scope; works even when paused)
+  - `set_flow_paused` (`{file, paused}`) — pause or resume automatic cron scheduling for a flow while leaving manual runs enabled (`run` scope)
   - `list_executions` (`{status?, q?, limit?, offset?}`) — paginated execution history and aggregate stats
   - `get_execution` (`{run_id, tail_lines?}`) — run details, `triggered_by`, child subflows, and task logs (optionally tailed)
   - `kill_execution` (`{run_id}`) — cancel an active `RUNNING` execution (`run` scope)

@@ -22,6 +22,7 @@ type flowRowView struct {
 	FileName      string
 	Name          string
 	Cron          string
+	Paused        bool
 	NextRun       string
 	StartsIn      string
 	TaskCount     int
@@ -42,6 +43,7 @@ type flowsViewData struct {
 	Sync     syncer.Status
 	SyncMsg  string
 	SyncErr  string
+	FlashMsg string
 	FlashErr string
 }
 
@@ -57,12 +59,14 @@ type flowDetailItem struct {
 type flowDetailViewData struct {
 	basePageData
 	Flow       flowDetailItem
+	Paused     bool
 	CanRun     bool
 	NextRun    string
 	StartsIn   string
 	YAMLLines  []codeLine
 	DAG        DAGGraph
 	RecentRuns []runRowView
+	FlashMsg   string
 	FlashErr   string
 }
 
@@ -82,12 +86,19 @@ func (s *Server) handleFlows(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	pausedFlows, err := s.store.ListPausedFlows(r.Context())
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
 
 	now := time.Now()
 	rows := make([]flowRowView, 0, len(entries))
 	for _, e := range entries {
+		paused := pausedFlows[e.FileName]
 		row := flowRowView{
 			FileName:  e.FileName,
+			Paused:    paused,
 			SearchKey: strings.ToLower(e.FileName),
 		}
 		if e.ParseErr != nil {
@@ -102,7 +113,7 @@ func (s *Server) handleFlows(w http.ResponseWriter, r *http.Request) {
 		row.Cron = wf.Cron
 		row.SearchKey = strings.ToLower(wf.Name + " " + e.FileName + " " + wf.Cron)
 
-		if wf.Cron != "" {
+		if wf.Cron != "" && !paused {
 			if sched, err := cron.Parse(wf.Cron); err == nil {
 				if next := sched.Next(now); !next.IsZero() {
 					row.NextRun = next.Format("2006-01-02 15:04")
@@ -135,6 +146,7 @@ func (s *Server) handleFlows(w http.ResponseWriter, r *http.Request) {
 		Sync:         syncStatus,
 		SyncMsg:      r.URL.Query().Get("sync_msg"),
 		SyncErr:      r.URL.Query().Get("sync_err"),
+		FlashMsg:     r.URL.Query().Get("msg"),
 		FlashErr:     r.URL.Query().Get("err"),
 	})
 }
@@ -238,10 +250,15 @@ func (s *Server) handleFlowDetail(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	paused, err := s.store.IsFlowPaused(r.Context(), matched.FileName)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
 
 	now := time.Now()
 	nextRun, startsIn := "", ""
-	if matched.Workflow.Cron != "" {
+	if matched.Workflow.Cron != "" && !paused {
 		if sched, err := cron.Parse(matched.Workflow.Cron); err == nil {
 			if next := sched.Next(now); !next.IsZero() {
 				nextRun = next.Format("2006-01-02 15:04")
@@ -274,12 +291,14 @@ func (s *Server) handleFlowDetail(w http.ResponseWriter, r *http.Request) {
 			TaskCount: len(matched.Workflow.Tasks),
 			RawYAML:   matched.RawYAML,
 		},
+		Paused:     paused,
 		CanRun:     s.runner != nil,
 		NextRun:    nextRun,
 		StartsIn:   startsIn,
 		YAMLLines:  HighlightWorkflowYAML(matched.RawYAML),
 		DAG:        BuildDAGLayout(dagInput),
 		RecentRuns: toRunRowViews(recentRaw, now),
+		FlashMsg:   r.URL.Query().Get("msg"),
 		FlashErr:   r.URL.Query().Get("err"),
 	})
 }
@@ -345,6 +364,49 @@ func (s *Server) handleRunFlow(w http.ResponseWriter, r *http.Request) {
 	}
 
 	target := "/executions/" + runID
+	if r.Header.Get("HX-Request") == "true" {
+		w.Header().Set("HX-Redirect", target)
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	http.Redirect(w, r, target, http.StatusSeeOther)
+}
+
+func (s *Server) handleToggleFlowPause(w http.ResponseWriter, r *http.Request) {
+	matched, ok := s.findFlowEntry(w, r.PathValue("file"))
+	if !ok {
+		return
+	}
+
+	var targetPaused bool
+	switch strings.ToLower(strings.TrimSpace(r.FormValue("paused"))) {
+	case "true", "1", "yes", "on":
+		targetPaused = true
+	case "false", "0", "no", "off":
+		targetPaused = false
+	default:
+		cur, err := s.store.IsFlowPaused(r.Context(), matched.FileName)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		targetPaused = !cur
+	}
+
+	state, err := service.SetFlowPaused(r.Context(), s.store, s.cfg.FlowsDir, matched.FileName, false, targetPaused, s.actorName(r), "dream")
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+
+	flashMsg := fmt.Sprintf("Resumed cron schedule for %s", state.Name)
+	if state.Paused {
+		flashMsg = fmt.Sprintf("Paused cron schedule for %s (manual runs still allowed)", state.Name)
+	}
+	target := "/flows/" + url.PathEscape(state.File) + "?msg=" + url.QueryEscape(flashMsg)
+	if r.FormValue("return_to") == "flows" {
+		target = "/flows?msg=" + url.QueryEscape(flashMsg)
+	}
 	if r.Header.Get("HX-Request") == "true" {
 		w.Header().Set("HX-Redirect", target)
 		w.WriteHeader(http.StatusNoContent)

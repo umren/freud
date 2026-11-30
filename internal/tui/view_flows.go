@@ -28,6 +28,8 @@ func (m *Model) handleFlowsKey(key string) (tea.Model, tea.Cmd) {
 		}
 	case "r":
 		return m, m.triggerSelectedFlow()
+	case "p":
+		return m, m.toggleSelectedFlowPause()
 	}
 	return m, nil
 }
@@ -41,11 +43,17 @@ func (m *Model) renderFlows() string {
 	}
 
 	entry := m.snap.Flows[m.flowIdx]
+	isPaused := m.snap.PausedFlows[entry.FileName]
 
 	if m.flowFullCode {
-		title := fmt.Sprintf("%s  %s",
+		pausedTag := ""
+		if isPaused {
+			pausedTag = "  " + styleKilled.Render("[PAUSED]")
+		}
+		title := fmt.Sprintf("%s%s  %s",
 			styleSectionTitle.Render("Full YAML: "+entry.FileName),
-			styleMuted.Render(fmt.Sprintf("(%d lines · scroll ↑/↓ PgUp/PgDn g/G · [Esc]/[v] back · [r] run)",
+			pausedTag,
+			styleMuted.Render(fmt.Sprintf("(%d lines · scroll ↑/↓ PgUp/PgDn g/G · [Esc]/[v] back · [r] run · [p] pause/resume)",
 				strings.Count(entry.RawYAML, "\n")+1)),
 		)
 		return stylePanelFocused.Width(max(40, m.width-2)).Render(title + "\n\n" + m.yamlVP.View())
@@ -58,6 +66,7 @@ func (m *Model) renderFlows() string {
 	var leftLines []string
 	leftLines = append(leftLines, styleSectionTitle.Render(fmt.Sprintf("Loaded Flows (%d)", len(m.snap.Flows))))
 	for i, e := range m.snap.Flows {
+		rowPaused := m.snap.PausedFlows[e.FileName]
 		var meta string
 		if e.ParseErr != nil {
 			meta = styleFailed.Render("parse error")
@@ -70,12 +79,20 @@ func (m *Model) renderFlows() string {
 			if e.Workflow.Cron != "" {
 				cronPart = " · cron"
 			}
-			meta = fmt.Sprintf("%d tasks%s%s", len(e.Workflow.Tasks), cronPart, statusPart)
+			pausePart := ""
+			if rowPaused {
+				pausePart = " · PAUSED"
+			}
+			meta = fmt.Sprintf("%d tasks%s%s%s", len(e.Workflow.Tasks), cronPart, pausePart, statusPart)
 		}
 
 		titleLine := truncateText(e.FileName, leftW-6)
 		if e.Workflow != nil {
-			titleLine = truncateText(e.Workflow.Name, leftW-6)
+			titleLine = e.Workflow.Name
+			if rowPaused {
+				titleLine += " [PAUSED]"
+			}
+			titleLine = truncateText(titleLine, leftW-6)
 		}
 		if i == m.flowIdx {
 			leftLines = append(leftLines, styleSelectedRow.Render("> "+titleLine))
@@ -96,11 +113,18 @@ func (m *Model) renderFlows() string {
 		if wf.Cron != "" {
 			cronLabel = wf.Cron
 		}
-		rightLines = append(rightLines, fmt.Sprintf("%s  %s  %s",
+		if isPaused {
+			cronLabel += " (paused)"
+		}
+		header := fmt.Sprintf("%s  %s  %s",
 			styleSectionTitle.Render(wf.Name),
 			styleMuted.Render("("+entry.FilePath+")"),
 			styleKeyHint.Render("cron: "+cronLabel),
-		))
+		)
+		if isPaused {
+			header += "  " + styleKilled.Render("[PAUSED]")
+		}
+		rightLines = append(rightLines, header)
 
 		var taskTags []string
 		for _, t := range wf.Tasks {

@@ -1400,4 +1400,55 @@ func TestAgentMadnessAndTokenScopesAPI(t *testing.T) {
 	if err != nil || len(runLogs) == 0 || !strings.Contains(runLogs[0].Details.String, "env_keys=RUN_DATE,TOKEN") || strings.Contains(runLogs[0].Details.String, "ui-secret-val") {
 		t.Fatalf("unexpected FLOW_RUN audit details after UI env run: %+v err=%v", runLogs, err)
 	}
+
+	// Pause / resume flow toggle: disables cron schedule only, manual runs remain enabled.
+	if rec := doReq(h, http.MethodPost, "/api/v1/flows/base.yaml/pause", aliceRead, ""); rec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for read token on pause, got %d", rec.Code)
+	}
+	if rec := doReq(h, http.MethodPost, "/api/v1/flows/base.yaml/pause", aliceRun, ""); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"paused": true`) {
+		t.Fatalf("expected 200 paused=true, got %d: %s", rec.Code, rec.Body.String())
+	}
+	if rec := doReq(h, http.MethodGet, "/api/v1/flows", aliceRead, ""); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"paused": true`) {
+		t.Fatalf("expected paused=true in /api/v1/flows, got %d: %s", rec.Code, rec.Body.String())
+	}
+	if rec := doReq(h, http.MethodGet, "/api/v1/flows/base.yaml", aliceRead, ""); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"paused": true`) {
+		t.Fatalf("expected paused=true in /api/v1/flows/base.yaml, got %d: %s", rec.Code, rec.Body.String())
+	}
+	// Manual run STILL succeeds while paused, and UI /flows + /flows/base.yaml reflect paused state.
+	if rec := doReq(h, http.MethodPost, "/api/v1/flows/base.yaml/run", aliceRun, `{}`); rec.Code != http.StatusAccepted {
+		t.Fatalf("expected manual run of paused flow to remain allowed (202), got %d: %s", rec.Code, rec.Body.String())
+	}
+	flowsReq := httptest.NewRequest(http.MethodGet, "/flows", nil)
+	flowsReq.AddCookie(aliceCookie)
+	flowsRec := httptest.NewRecorder()
+	h.ServeHTTP(flowsRec, flowsReq)
+	if flowsRec.Code != http.StatusOK || !strings.Contains(flowsRec.Body.String(), "PAUSED") || !strings.Contains(flowsRec.Body.String(), "Resume") {
+		t.Fatalf("expected PAUSED badge and Resume button on /flows, got %d", flowsRec.Code)
+	}
+	detailReq := httptest.NewRequest(http.MethodGet, "/flows/base.yaml", nil)
+	detailReq.AddCookie(aliceCookie)
+	detailRec := httptest.NewRecorder()
+	h.ServeHTTP(detailRec, detailReq)
+	if detailRec.Code != http.StatusOK || !strings.Contains(detailRec.Body.String(), "Resume Schedule") {
+		t.Fatalf("expected Resume Schedule button on /flows/base.yaml, got %d", detailRec.Code)
+	}
+	// Dream UI toggle form back to active.
+	toggleForm := url.Values{"paused": {"false"}, "return_to": {"flows"}}
+	toggleReq := httptest.NewRequest(http.MethodPost, "/flows/base.yaml/toggle", strings.NewReader(toggleForm.Encode()))
+	toggleReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	toggleReq.AddCookie(aliceCookie)
+	toggleRec := httptest.NewRecorder()
+	h.ServeHTTP(toggleRec, toggleReq)
+	if toggleRec.Code != http.StatusSeeOther || !strings.Contains(toggleRec.Header().Get("Location"), "/flows?msg=") {
+		t.Fatalf("expected 303 redirect to /flows?msg=..., got %d loc=%s", toggleRec.Code, toggleRec.Header().Get("Location"))
+	}
+	if paused, err := store.IsFlowPaused(context.Background(), "base.yaml"); err != nil || paused {
+		t.Fatalf("expected base.yaml unpaused after UI toggle, paused=%v err=%v", paused, err)
+	}
+	for _, action := range []string{"FLOW_PAUSED", "FLOW_RESUMED"} {
+		logs, _, err := store.ListAuditLogsPage(context.Background(), db.AuditQuery{Action: action, Limit: 5})
+		if err != nil || len(logs) == 0 {
+			t.Fatalf("expected %s audit entry, err=%v count=%d", action, err, len(logs))
+		}
+	}
 }

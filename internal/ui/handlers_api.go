@@ -298,6 +298,28 @@ func (s *Server) handleAPIRunFlow(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusAccepted, resp)
 }
 
+func (s *Server) handleAPIPauseFlow(w http.ResponseWriter, r *http.Request) {
+	s.handleAPISetFlowPaused(w, r, true)
+}
+
+func (s *Server) handleAPIResumeFlow(w http.ResponseWriter, r *http.Request) {
+	s.handleAPISetFlowPaused(w, r, false)
+}
+
+func (s *Server) handleAPISetFlowPaused(w http.ResponseWriter, r *http.Request, paused bool) {
+	if !s.requireAPIScope(w, r, auth.TokenScopeRun) {
+		return
+	}
+	source, tokenNote := s.auditSource(r, "api")
+	_ = tokenNote
+	state, err := service.SetFlowPaused(r.Context(), s.store, s.cfg.FlowsDir, r.PathValue("file"), false, paused, s.actorName(r), source)
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, state)
+}
+
 func (s *Server) handleAPIExecutions(w http.ResponseWriter, r *http.Request) {
 	page, err := service.ListExecutions(
 		r.Context(),

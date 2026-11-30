@@ -130,6 +130,39 @@ func TestTUIViewsFlowsFullCodeRunAndKill(t *testing.T) {
 		t.Fatalf("expected KILLED run in snapshot, got %+v", m.snap.SelectedRun)
 	}
 
+	// Switch to Flows ('2'), toggle pause with 'p', verify [PAUSED] badge, Dashboard Upcoming omission, manual 'r' still works, then resume.
+	m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'2'}})
+	_, pauseCmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'p'}})
+	if pauseCmd == nil {
+		t.Fatalf("expected cmd from 'p' key in Flows view")
+	}
+	m.Update(pauseCmd())
+	m.Update(m.refreshCmd()())
+	if !strings.Contains(m.View(), "[PAUSED]") {
+		t.Fatalf("expected [PAUSED] badge in Flows view after pressing 'p', got:\n%s", m.View())
+	}
+	m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'1'}})
+	if len(m.snap.Upcoming) != 0 {
+		t.Fatalf("expected paused flow omitted from Dashboard Upcoming schedules, got %+v", m.snap.Upcoming)
+	}
+	m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'2'}})
+	runner.startedWF = ""
+	_, manualCmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'r'}})
+	if manualCmd == nil {
+		t.Fatalf("expected manual 'r' run cmd while paused")
+	}
+	m.Update(manualCmd())
+	if runner.startedWF != "demo-flow" {
+		t.Fatalf("expected manual 'r' to start paused demo-flow, got %q", runner.startedWF)
+	}
+	m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'2'}})
+	_, resumeCmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'p'}})
+	m.Update(resumeCmd())
+	m.Update(m.refreshCmd()())
+	if strings.Contains(m.View(), "[PAUSED]") || len(m.snap.Upcoming) != 1 {
+		t.Fatalf("expected [PAUSED] cleared and Upcoming restored after resume, upcoming=%+v", m.snap.Upcoming)
+	}
+
 	m.wg.Wait()
 }
 
