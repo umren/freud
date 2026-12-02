@@ -1,8 +1,8 @@
-# Freud 🧠⚙️ (v1.0)
+# Freud 🧠⚙️ (v1.1)
 
 A lightweight, **production-ready**, **single-binary Go workflow orchestrator** already used in real production projects. Runs parallel YAML DAG pipelines in isolated Docker containers — with a built-in Web UI, Terminal UI, cron scheduler, Git sync, REST API, and MCP server for AI agents.
 
-> 🚀 **Version 1.0 — Production-Ready** &nbsp;·&nbsp; 📖 **Full Technical Documentation:** [`DOCS.md`](DOCS.md) &nbsp;·&nbsp; 🤖 **AI Agents:** [`AGENTS.md`](AGENTS.md) &nbsp;·&nbsp; 📜 **License:** [MIT](LICENSE)
+> 🚀 **Version 1.1 — Production-Ready** &nbsp;·&nbsp; 📖 **Full Technical Documentation:** [`DOCS.md`](DOCS.md) &nbsp;·&nbsp; 🤖 **AI Agents:** [`AGENTS.md`](AGENTS.md) &nbsp;·&nbsp; 📜 **License:** [MIT](LICENSE)
 
 ## 💡 Why Another Orchestrator?
 
