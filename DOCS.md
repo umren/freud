@@ -115,7 +115,7 @@ On the very first launch with authentication enabled (when no admin exists), ope
 
 Dream Web UI pages:
 
-- **Dashboard (`/`)**: execution stats, success rate, upcoming cron schedules, and recent runs (auto-refreshes via HTMX).
+- **Dashboard (`/`)**: execution stats, success rate, interactive time-series chart (`Success` vs `Failed` with `24h` / `7d` / `30d` presets and custom `from`/`to` date range filters), upcoming cron schedules, and recent runs (auto-refreshes via HTMX).
 - **Flows (`/flows`, `/flows/{file}`)**: discovered YAML flows, Git sync card & **Sync Now**, cron schedule & pause/resume toggle (pauses automatic cron triggers only while keeping manual runs enabled), SVG dependency graph, syntax-highlighted YAML viewer, 1-click **Run**, and **Run with Env** parameter form.
 - **Executions (`/executions`, `/executions/{id}`)**: paginated run history, status filter, search, `triggered_by`, streaming task logs, Gantt timeline, execution DAG, and **Kill** button.
 - **Includes (`/includes`)**: file browser and viewer for `includes/`.

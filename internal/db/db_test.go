@@ -572,3 +572,46 @@ func TestStoreFlowPauseSettings(t *testing.T) {
 		t.Fatalf("unexpected paused map after resume: %+v", all)
 	}
 }
+
+func TestListRunStatusPointsInRange(t *testing.T) {
+	store, err := Open(filepath.Join(t.TempDir(), "points.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	ctx := context.Background()
+	base := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	samples := []struct {
+		id     string
+		status string
+		ts     time.Time
+	}{
+		{"r-before", StatusSuccess, base.Add(-time.Minute)},
+		{"r-start", StatusSuccess, base},
+		{"r-mid", StatusFailed, base.Add(6 * time.Hour)},
+		{"r-end", StatusSuccess, base.Add(24 * time.Hour)}, // exclusive boundary
+	}
+	for _, s := range samples {
+		if err := store.CreateRun(ctx, s.id, "demo"); err != nil {
+			t.Fatalf("CreateRun %s: %v", s.id, err)
+		}
+		if err := store.FinishRun(ctx, s.id, s.status); err != nil {
+			t.Fatalf("FinishRun %s: %v", s.id, err)
+		}
+		if _, err := store.db.ExecContext(ctx, store.rebind(`UPDATE runs SET created_at = ? WHERE id = ?`), s.ts.Format(time.RFC3339Nano), s.id); err != nil {
+			t.Fatalf("backdate %s: %v", s.id, err)
+		}
+	}
+
+	pts, err := store.ListRunStatusPointsInRange(ctx, base, base.Add(24*time.Hour))
+	if err != nil {
+		t.Fatalf("ListRunStatusPointsInRange: %v", err)
+	}
+	if len(pts) != 2 {
+		t.Fatalf("expected 2 points in [base, base+24h), got %d: %+v", len(pts), pts)
+	}
+	if pts[0].Status != StatusSuccess || pts[1].Status != StatusFailed {
+		t.Fatalf("unexpected point statuses: %+v", pts)
+	}
+}

@@ -664,3 +664,83 @@ tbody tr:hover { background: var(--hover-row); }
 .tok-com  { color: var(--tok-com); font-style: italic; }
 .tok-var  { color: var(--tok-var); }
 .tok-op   { color: var(--tok-op); }
+
+.chart-filter-row {
+  padding: 12px 18px;
+}
+
+.preset-group {
+  display: inline-flex;
+  gap: 6px;
+}
+
+.chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  font-size: 12px;
+}
+
+.chart-stat {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text);
+}
+
+.chart-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  display: inline-block;
+}
+.chart-dot.success { background: var(--success); }
+.chart-dot.failed  { background: var(--failed); }
+.chart-dot.killed  { background: var(--killed); }
+.chart-dot.running { background: var(--running); }
+
+.chart-wrap {
+  padding: 14px 16px 12px;
+}
+
+.exec-chart {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 250px;
+}
+
+.chart-grid {
+  stroke: var(--border);
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+}
+
+.chart-axis-label {
+  fill: var(--muted);
+  font-family: var(--mono);
+  font-size: 11px;
+}
+
+.chart-empty-label {
+  fill: var(--muted);
+  font-size: 13px;
+}
+
+.chart-hit {
+  fill: transparent;
+  transition: fill 0.12s;
+}
+
+.chart-col:hover .chart-hit {
+  fill: var(--hover-row);
+}
+
+.chart-bar.success { fill: var(--success); }
+.chart-bar.failed  { fill: var(--failed); }
+.chart-bar.killed  { fill: var(--killed); }
+.chart-bar.running { fill: var(--running); }
+.chart-col:hover .chart-bar {
+  opacity: 0.88;
+}

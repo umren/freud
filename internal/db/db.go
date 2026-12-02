@@ -668,6 +668,55 @@ func (s *Store) GetRunStats(ctx context.Context) (RunStats, error) {
 	return stats, nil
 }
 
+// RunStatusPoint is a lightweight projection used to build time-series execution charts.
+type RunStatusPoint struct {
+	Status    string
+	CreatedAt time.Time
+}
+
+// ListRunStatusPointsInRange returns execution statuses with parsed UTC timestamps inside [from, to).
+func (s *Store) ListRunStatusPointsInRange(ctx context.Context, from, to time.Time) ([]RunStatusPoint, error) {
+	if !to.After(from) {
+		return nil, nil
+	}
+	// Widen SQL bounds slightly to tolerate fractional seconds / timezone offsets, then filter exactly in Go.
+	low := from.UTC().Add(-14 * time.Hour).Format("2006-01-02T15:04:05")
+	high := to.UTC().Add(14*time.Hour).Format("2006-01-02T15:04:05") + "z"
+
+	rows, err := s.db.QueryContext(
+		ctx,
+		s.rebind(`SELECT status, created_at FROM runs WHERE created_at >= ? AND created_at <= ? ORDER BY created_at ASC`),
+		low, high,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("query run status points: %w", err)
+	}
+	defer rows.Close()
+
+	var points []RunStatusPoint
+	for rows.Next() {
+		var status, rawTS string
+		if err := rows.Scan(&status, &rawTS); err != nil {
+			return nil, fmt.Errorf("scan run status point: %w", err)
+		}
+		ts, err := time.Parse(time.RFC3339Nano, rawTS)
+		if err != nil {
+			continue
+		}
+		if ts.Before(from) || !ts.Before(to) {
+			continue
+		}
+		points = append(points, RunStatusPoint{
+			Status:    status,
+			CreatedAt: ts,
+		})
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate run status points: %w", err)
+	}
+	return points, nil
+}
+
 // RunQuery configures filtering and pagination when listing runs.
 type RunQuery struct {
 	Status string

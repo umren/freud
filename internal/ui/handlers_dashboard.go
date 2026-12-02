@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"fmt"
 	"net/http"
 	"sort"
 	"time"
@@ -25,15 +24,31 @@ type dashboardViewData struct {
 	Stats       db.RunStats
 	SuccessRate string
 	FlowCount   int
+	Chart       executionChartView
 	Upcoming    []upcomingScheduleView
 	RecentRuns  []runRowView
 }
 
 func (s *Server) buildDashboardData(r *http.Request) (dashboardViewData, error) {
 	ctx := r.Context()
-	stats, err := s.store.GetRunStats(ctx)
+	now := time.Now()
+	globalStats, err := s.store.GetRunStats(ctx)
 	if err != nil {
 		return dashboardViewData{}, err
+	}
+
+	rangeSpec := resolveDashboardRange(r, now)
+	chartPoints, err := s.store.ListRunStatusPointsInRange(ctx, rangeSpec.Start, rangeSpec.End)
+	if err != nil {
+		return dashboardViewData{}, err
+	}
+	chart := buildExecutionChart(rangeSpec, chartPoints)
+	filteredStats := db.RunStats{
+		Total:   chart.Total,
+		Success: chart.Success,
+		Failed:  chart.Failed,
+		Running: chart.Running,
+		Killed:  chart.Killed,
 	}
 
 	entries, err := workflow.LoadDir(s.cfg.FlowsDir)
@@ -51,7 +66,6 @@ func (s *Server) buildDashboardData(r *http.Request) (dashboardViewData, error) 
 		return dashboardViewData{}, err
 	}
 
-	now := time.Now()
 	var upcoming []upcomingScheduleView
 	validFlows := 0
 	for _, e := range entries {
@@ -84,18 +98,12 @@ func (s *Server) buildDashboardData(r *http.Request) (dashboardViewData, error) 
 		return upcoming[i].NextRunAt.Before(upcoming[j].NextRunAt)
 	})
 
-	successRate := "—"
-	completed := stats.Success + stats.Failed
-	if completed > 0 {
-		pct := float64(stats.Success) * 100.0 / float64(completed)
-		successRate = fmt.Sprintf("%.0f%%", pct)
-	}
-
 	return dashboardViewData{
-		basePageData: s.newBaseData(r, "Dashboard", "dashboard", stats.Running),
-		Stats:        stats,
-		SuccessRate:  successRate,
+		basePageData: s.newBaseData(r, "Dashboard", "dashboard", globalStats.Running),
+		Stats:        filteredStats,
+		SuccessRate:  chart.SuccessRate,
 		FlowCount:    validFlows,
+		Chart:        chart,
 		Upcoming:     upcoming,
 		RecentRuns:   toRunRowViews(recentRaw, now),
 	}, nil
