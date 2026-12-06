@@ -2,6 +2,7 @@ package workflow
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 	"unicode"
 )
@@ -17,6 +18,10 @@ const (
 	tokOr
 	tokEq
 	tokNeq
+	tokGt
+	tokLt
+	tokGte
+	tokLte
 	tokString
 	tokIdent
 )
@@ -32,20 +37,26 @@ func ValidateCondition(expr string) error {
 	if strings.TrimSpace(expr) == "" {
 		return nil
 	}
-	_, err := evalConditionAST(expr, nil, false)
+	_, err := evalConditionAST(expr, nil, nil, false)
 	return err
 }
 
 // EvalCondition evaluates a task `if:` expression against task environment variables.
 // An empty expression always evaluates to true.
 func EvalCondition(expr string, envVars map[string]string) (bool, error) {
+	return EvalConditionWithOutputs(expr, envVars, nil)
+}
+
+// EvalConditionWithOutputs evaluates a task `if:` expression against env variables and upstream task outputs.
+// An empty expression always evaluates to true.
+func EvalConditionWithOutputs(expr string, envVars map[string]string, outputs map[string]*TaskOutputValues) (bool, error) {
 	if strings.TrimSpace(expr) == "" {
 		return true, nil
 	}
-	return evalConditionAST(expr, envVars, true)
+	return evalConditionAST(expr, envVars, outputs, true)
 }
 
-func evalConditionAST(expr string, envVars map[string]string, evaluate bool) (bool, error) {
+func evalConditionAST(expr string, envVars map[string]string, outputs map[string]*TaskOutputValues, evaluate bool) (bool, error) {
 	tokens, err := tokenizeCondition(expr)
 	if err != nil {
 		return false, err
@@ -53,6 +64,7 @@ func evalConditionAST(expr string, envVars map[string]string, evaluate bool) (bo
 	p := &condParser{
 		tokens:   tokens,
 		envVars:  envVars,
+		outputs:  outputs,
 		evaluate: evaluate,
 	}
 	res, err := p.parseOr()
@@ -93,6 +105,22 @@ func tokenizeCondition(input string) ([]condToken, error) {
 				tokens = append(tokens, condToken{kind: tokNeq, val: two})
 				i += 2
 				continue
+			case ">=":
+				tokens = append(tokens, condToken{kind: tokGte, val: two})
+				i += 2
+				continue
+			case "<=":
+				tokens = append(tokens, condToken{kind: tokLte, val: two})
+				i += 2
+				continue
+			case "{{":
+				end := strings.Index(input[i+2:], "}}")
+				if end < 0 {
+					return nil, fmt.Errorf("unterminated '{{' template in condition")
+				}
+				tokens = append(tokens, condToken{kind: tokIdent, val: input[i : i+2+end+2]})
+				i = i + 2 + end + 2
+				continue
 			}
 		}
 		switch ch {
@@ -104,6 +132,12 @@ func tokenizeCondition(input string) ([]condToken, error) {
 			i++
 		case '!':
 			tokens = append(tokens, condToken{kind: tokNot, val: "!"})
+			i++
+		case '>':
+			tokens = append(tokens, condToken{kind: tokGt, val: ">"})
+			i++
+		case '<':
+			tokens = append(tokens, condToken{kind: tokLt, val: "<"})
 			i++
 		case '\'', '"':
 			quote := ch
@@ -133,7 +167,7 @@ func tokenizeCondition(input string) ([]condToken, error) {
 			start := i
 			for i < len(input) {
 				c := input[i]
-				if unicode.IsSpace(rune(c)) || c == '(' || c == ')' || c == '!' || c == '&' || c == '|' || c == '=' || c == '\'' || c == '"' {
+				if unicode.IsSpace(rune(c)) || c == '(' || c == ')' || c == '!' || c == '&' || c == '|' || c == '=' || c == '>' || c == '<' || c == '\'' || c == '"' {
 					break
 				}
 				i++
@@ -152,6 +186,7 @@ type condParser struct {
 	tokens   []condToken
 	pos      int
 	envVars  map[string]string
+	outputs  map[string]*TaskOutputValues
 	evaluate bool
 }
 
@@ -233,7 +268,7 @@ func (p *condParser) parsePrimary() (bool, error) {
 	}
 	p.next()
 
-	if op := p.peek().kind; op == tokEq || op == tokNeq {
+	if op := p.peek(); op.kind == tokEq || op.kind == tokNeq || op.kind == tokGt || op.kind == tokLt || op.kind == tokGte || op.kind == tokLte {
 		p.next()
 		rhsTok := p.peek()
 		if rhsTok.kind != tokString && rhsTok.kind != tokIdent {
@@ -243,28 +278,63 @@ func (p *condParser) parsePrimary() (bool, error) {
 		if !p.evaluate {
 			return false, nil
 		}
-		lhs := resolveCondOperand(lhsTok, p.envVars)
-		rhs := resolveCondOperand(rhsTok, p.envVars)
-		if op == tokEq {
+		lhs := resolveCondOperand(lhsTok, p.envVars, p.outputs)
+		rhs := resolveCondOperand(rhsTok, p.envVars, p.outputs)
+		switch op.kind {
+		case tokEq:
 			return lhs == rhs, nil
+		case tokNeq:
+			return lhs != rhs, nil
+		default:
+			return compareNumeric(op.kind, op.val, lhs, rhs)
 		}
-		return lhs != rhs, nil
 	}
 
 	if !p.evaluate {
 		return false, nil
 	}
-	val := resolveCondOperand(lhsTok, p.envVars)
+	val := resolveCondOperand(lhsTok, p.envVars, p.outputs)
 	return isTruthyValue(val), nil
 }
 
-func resolveCondOperand(tok condToken, envVars map[string]string) string {
+func compareNumeric(op condTokenKind, rawOp, rawLHS, rawRHS string) (bool, error) {
+	lhsStr := strings.TrimSpace(rawLHS)
+	rhsStr := strings.TrimSpace(rawRHS)
+	if lhsStr == "" || rhsStr == "" {
+		return false, nil
+	}
+	lhsNum, err := strconv.ParseFloat(lhsStr, 64)
+	if err != nil {
+		return false, fmt.Errorf("numeric operator %q invalid left operand %q: %w", rawOp, rawLHS, err)
+	}
+	rhsNum, err := strconv.ParseFloat(rhsStr, 64)
+	if err != nil {
+		return false, fmt.Errorf("numeric operator %q invalid right operand %q: %w", rawOp, rawRHS, err)
+	}
+	switch op {
+	case tokGt:
+		return lhsNum > rhsNum, nil
+	case tokLt:
+		return lhsNum < rhsNum, nil
+	case tokGte:
+		return lhsNum >= rhsNum, nil
+	case tokLte:
+		return lhsNum <= rhsNum, nil
+	default:
+		return false, nil
+	}
+}
+
+func resolveCondOperand(tok condToken, envVars map[string]string, outputs map[string]*TaskOutputValues) string {
 	if tok.quoted {
-		return expandCondVars(tok.val, envVars)
+		return ResolveOutputRefs(expandCondVars(tok.val, envVars), outputs)
 	}
 	raw := tok.val
+	if strings.Contains(raw, "{{") {
+		return ResolveOutputRefs(expandCondVars(raw, envVars), outputs)
+	}
 	if strings.Contains(raw, "${") {
-		return expandCondVars(raw, envVars)
+		return expandCondVars(ResolveOutputRefs(raw, outputs), envVars)
 	}
 	if strings.EqualFold(raw, "true") {
 		return "true"
@@ -274,6 +344,10 @@ func resolveCondOperand(tok condToken, envVars map[string]string) string {
 	}
 	if isNumericLiteral(raw) {
 		return raw
+	}
+	if refs := ExtractOutputRefs(raw); len(refs) == 1 && refs[0].Raw == raw {
+		v, _ := LookupOutputValue(outputs, refs[0].TaskID, refs[0].Kind, refs[0].Key)
+		return v
 	}
 	if isIdentifier(raw) && envVars != nil {
 		return envVars[raw]
@@ -330,12 +404,22 @@ func isNumericLiteral(s string) bool {
 		}
 		start = 1
 	}
+	digits := 0
+	dots := 0
 	for i := start; i < len(s); i++ {
+		if s[i] == '.' {
+			dots++
+			if dots > 1 {
+				return false
+			}
+			continue
+		}
 		if s[i] < '0' || s[i] > '9' {
 			return false
 		}
+		digits++
 	}
-	return true
+	return digits > 0
 }
 
 func isIdentifier(s string) bool {

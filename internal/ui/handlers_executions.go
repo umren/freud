@@ -13,6 +13,7 @@ import (
 
 	"freud/internal/db"
 	"freud/internal/engine"
+	"freud/internal/workflow"
 )
 
 const defaultWebPageSize = 50
@@ -137,6 +138,7 @@ type taskRunView struct {
 	HasExitCode bool
 	ExitCode    int64
 	Logs        string
+	Outputs     []workflow.OutputEntry
 	Duration    string
 	OffsetPct   string
 	WidthPct    string
@@ -315,6 +317,7 @@ func (s *Server) buildExecutionDetailData(r *http.Request, runID string) (execut
 			HasExitCode: tr.ExitCode.Valid,
 			ExitCode:    tr.ExitCode.Int64,
 			Logs:        tr.Logs.String,
+			Outputs:     workflow.DecodeTaskOutputValues(tr.OutputsJSON.String).SortedEntries(),
 			Duration:    formatDuration(dur),
 			OffsetPct:   fmt.Sprintf("%.2f", offset),
 			WidthPct:    fmt.Sprintf("%.2f", width),

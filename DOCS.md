@@ -1,6 +1,6 @@
 # Freud Technical Reference (`DOCS.md`)
 
-Complete technical reference for **Freud v1.1** — **production-ready** and already used in live projects. Covers configuration, CLI, YAML DAG specification, Dream Web UI, REST API v1, scoped Bearer tokens, `agent_madness`, MCP server, Git sync, retention/maintenance, and database backends.
+Complete technical reference for **Freud v1.2** — **production-ready** and already used in live projects. Covers configuration, CLI, YAML DAG specification, Dream Web UI, REST API v1, scoped Bearer tokens, `agent_madness`, MCP server, Git sync, retention/maintenance, and database backends.
 
 > Looking for the quick overview? See [`README.md`](README.md).  
 > Using an AI coding agent? See [`AGENTS.md`](AGENTS.md).
@@ -238,7 +238,7 @@ tasks:
     timeout: "5m"             # optional per-attempt timeout (Go duration)
     retries: 2                # optional retry attempts after failure/timeout
     retry_delay: "10s"        # optional wait between retries
-    if: "${ENV_NAME} != 'off'" # optional condition (supports ==, !=, &&, ||, !, ())
+    if: "${ENV_NAME} != 'off'" # optional condition (supports ==, !=, >, <, >=, <=, &&, ||, !, ())
     dependencies:             # optional packages installed & cached via orchestrator-cache:*
       - pydantic
       - pyyaml
@@ -246,6 +246,10 @@ tasks:
       - includes/payload_utils.py
     env:                      # optional key-value environment variables
       MY_VAR: "${ENV_NAME}"
+    outputs:                  # optional declared task outputs (enforced on success)
+      vars: [row_count]       # scalar keys read from JSON written to $FREUD_OUTPUTS_FILE
+      files:                  # files verified to exist inside /workspace
+        report: /workspace/data/report.csv
     script: |
       from payload_utils import build_payload
       print("Hello from Python 3.13")
@@ -254,6 +258,9 @@ tasks:
     runtime: js
     depends_on:               # optional list of upstream task IDs
       - step_one
+    if: "{{ outputs.step_one.vars.row_count }} > 0"
+    env:
+      REPORT_FILE: "${outputs.step_one.files.report}"
     dependencies:
       - lodash-es
     include:
@@ -298,7 +305,8 @@ tasks:
 - Each task `id` must be unique, non-empty, and must not contain whitespace, `/`, `\`, `.` or `..`.
 - `runtime` must be `"python"`, `"js"`, or `"shell"` (or `"subflow"` / `flow:`; if omitted and `image` is set, `runtime` defaults to `"shell"`).
 - `when` must be empty / `"on_success"` (default), `"on_failure"`, or `"always"`. If `when: on_failure` has no `depends_on`, it runs after all regular tasks complete iff any task failed.
-- `if` expressions are syntax-checked at parse time and evaluated against resolved task env (`.env` + `task.env` + per-run `env`); false conditions skip the task (`SKIPPED`) and downstream `on_success` tasks.
+- `if` expressions are syntax-checked at parse time and evaluated against resolved task env (`.env` + `task.env` + per-run `env`) and upstream `outputs`; supports `==`, `!=`, `>`, `<`, `>=`, `<=`, `&&`, `||`, `!`, `()`, `${outputs.<task>.(vars|files).<key>}`, and `{{ outputs.<task>.(vars|files).<key> }}`. False conditions skip the task (`SKIPPED`) and downstream `on_success` tasks.
+- `outputs` is optional on container tasks (`vars` declared keys written as flat JSON scalars to `$FREUD_OUTPUTS_FILE` — unique per task at `/workspace/.freud/outputs/<task_id>.json`, max 64 KiB, cleared automatically before retries; `files` paths normalized and verified inside `/workspace`). Downstream `env` / `if` references to `outputs.<task>.*` are validated against transitive `depends_on` ancestors and declared keys. Outputs are persisted in `task_runs` for UI/API/MCP (do not store secrets in `outputs`).
 - `timeout` must be a positive Go duration (`> 0`), `retries` `>= 0`, `retry_delay` `>= 0`.
 - `image` is optional for `python` and `js`, required for `shell`, and must not contain whitespace.
 - `dependencies` is optional for `python` and `js` (not supported on `shell`); entries must be non-empty.

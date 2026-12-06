@@ -38,18 +38,19 @@ type FlowSummary struct {
 
 // FlowTask describes a parsed task node inside a workflow definition.
 type FlowTask struct {
-	ID           string   `json:"id"`
-	Runtime      string   `json:"runtime,omitempty"`
-	Image        string   `json:"image,omitempty"`
-	Flow         string   `json:"flow,omitempty"`
-	Wait         *bool    `json:"wait,omitempty"`
-	When         string   `json:"when,omitempty"`
-	If           string   `json:"if,omitempty"`
-	Timeout      string   `json:"timeout,omitempty"`
-	Retries      int      `json:"retries,omitempty"`
-	RetryDelay   string   `json:"retry_delay,omitempty"`
-	DependsOn    []string `json:"depends_on,omitempty"`
-	Dependencies []string `json:"dependencies,omitempty"`
+	ID           string                `json:"id"`
+	Runtime      string                `json:"runtime,omitempty"`
+	Image        string                `json:"image,omitempty"`
+	Flow         string                `json:"flow,omitempty"`
+	Wait         *bool                 `json:"wait,omitempty"`
+	When         string                `json:"when,omitempty"`
+	If           string                `json:"if,omitempty"`
+	Timeout      string                `json:"timeout,omitempty"`
+	Retries      int                   `json:"retries,omitempty"`
+	RetryDelay   string                `json:"retry_delay,omitempty"`
+	DependsOn    []string              `json:"depends_on,omitempty"`
+	Dependencies []string              `json:"dependencies,omitempty"`
+	Outputs      *workflow.TaskOutputs `json:"outputs,omitempty"`
 }
 
 // FlowDetail is the shared DTO for single-flow inspection in REST API and MCP.
@@ -79,14 +80,15 @@ type Execution struct {
 
 // TaskRun is the shared DTO for single-task execution status and logs.
 type TaskRun struct {
-	TaskID     string `json:"task_id"`
-	Status     string `json:"status"`
-	Runtime    string `json:"runtime,omitempty"`
-	Image      string `json:"image,omitempty"`
-	ExitCode   *int64 `json:"exit_code,omitempty"`
-	Logs       string `json:"logs,omitempty"`
-	StartedAt  string `json:"started_at"`
-	FinishedAt string `json:"finished_at,omitempty"`
+	TaskID     string                     `json:"task_id"`
+	Status     string                     `json:"status"`
+	Runtime    string                     `json:"runtime,omitempty"`
+	Image      string                     `json:"image,omitempty"`
+	ExitCode   *int64                     `json:"exit_code,omitempty"`
+	Logs       string                     `json:"logs,omitempty"`
+	Outputs    *workflow.TaskOutputValues `json:"outputs,omitempty"`
+	StartedAt  string                     `json:"started_at"`
+	FinishedAt string                     `json:"finished_at,omitempty"`
 }
 
 // ExecutionDetail combines a run, its task runs, and any child subflow runs.
@@ -253,6 +255,11 @@ func GetFlowDetail(ctx context.Context, store *db.Store, flowsDir, target string
 
 	tasks := make([]FlowTask, 0, len(matched.Workflow.Tasks))
 	for _, t := range matched.Workflow.Tasks {
+		var outs *workflow.TaskOutputs
+		if !t.Outputs.IsEmpty() {
+			cp := t.Outputs
+			outs = &cp
+		}
 		tasks = append(tasks, FlowTask{
 			ID:           t.ID,
 			Runtime:      t.Runtime,
@@ -266,6 +273,7 @@ func GetFlowDetail(ctx context.Context, store *db.Store, flowsDir, target string
 			RetryDelay:   t.RetryDelay,
 			DependsOn:    t.DependsOn,
 			Dependencies: t.Dependencies,
+			Outputs:      outs,
 		})
 	}
 	recent := make([]Execution, 0, len(recentRaw))
@@ -398,6 +406,7 @@ func GetExecutionDetail(ctx context.Context, store *db.Store, runID string) (*Ex
 			Image:      tr.Image.String,
 			ExitCode:   exitCode,
 			Logs:       tr.Logs.String,
+			Outputs:    workflow.DecodeTaskOutputValues(tr.OutputsJSON.String),
 			StartedAt:  tr.StartedAt,
 			FinishedAt: tr.FinishedAt.String,
 		})

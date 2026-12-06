@@ -30,6 +30,7 @@ type dagCompletion struct {
 	taskID   string
 	state    dagTaskState
 	exitCode int64
+	outputs  *workflow.TaskOutputValues
 	err      error
 }
 
@@ -46,6 +47,9 @@ type dagExecution struct {
 	depsOf     map[string][]string
 	remaining  map[string]int
 	dependents map[string][]string
+
+	outputsMu sync.RWMutex
+	outputs   map[string]*workflow.TaskOutputValues
 
 	sem       chan struct{}
 	resultsCh chan dagCompletion
@@ -107,6 +111,7 @@ func newDAGExecution(
 		depsOf:        depsOf,
 		remaining:     remaining,
 		dependents:    dependents,
+		outputs:       make(map[string]*workflow.TaskOutputValues, n),
 		sem:           sem,
 		resultsCh:     make(chan dagCompletion, n),
 	}
@@ -154,6 +159,9 @@ func (d *dagExecution) run() error {
 
 		comp := <-d.resultsCh
 		d.inFlight--
+		if comp.outputs != nil {
+			d.setTaskOutputs(comp.taskID, comp.outputs)
+		}
 		d.setFailure(comp.err)
 		d.markTerminal(comp.taskID, comp.state)
 	}
@@ -255,10 +263,30 @@ func (d *dagExecution) canProceedByTriggerRule(task workflow.Task) bool {
 	return true
 }
 
+func (d *dagExecution) setTaskOutputs(taskID string, out *workflow.TaskOutputValues) {
+	d.outputsMu.Lock()
+	d.outputs[taskID] = out
+	d.outputsMu.Unlock()
+}
+
+func (d *dagExecution) snapshotOutputs() map[string]*workflow.TaskOutputValues {
+	d.outputsMu.RLock()
+	defer d.outputsMu.RUnlock()
+	if len(d.outputs) == 0 {
+		return nil
+	}
+	cp := make(map[string]*workflow.TaskOutputValues, len(d.outputs))
+	for k, v := range d.outputs {
+		cp[k] = v
+	}
+	return cp
+}
+
 func (d *dagExecution) evaluateIfAndLaunch(task workflow.Task) bool {
-	execTask := d.prepareExecTask(task)
+	outputsSnap := d.snapshotOutputs()
+	execTask := d.prepareExecTask(task, outputsSnap)
 	if task.If != "" {
-		condOK, condErr := workflow.EvalCondition(task.If, execTask.Env)
+		condOK, condErr := workflow.EvalConditionWithOutputs(task.If, execTask.Env, outputsSnap)
 		if condErr != nil {
 			d.setFailure(fmt.Errorf("task %q condition failed: %w", task.ID, condErr))
 			d.markTerminal(task.ID, dagFailed)
@@ -322,19 +350,28 @@ func (d *dagExecution) launchTask(task, execTask workflow.Task) {
 			return
 		}
 
-		st, exitCode, err := d.executeTaskWithRetries(task, execTask)
+		st, exitCode, taskOutputs, err := d.executeTaskWithRetries(task, execTask)
 		d.resultsCh <- dagCompletion{
 			taskID:   task.ID,
 			state:    st,
 			exitCode: exitCode,
+			outputs:  taskOutputs,
 			err:      err,
 		}
 	}()
 }
 
-func (d *dagExecution) prepareExecTask(task workflow.Task) workflow.Task {
+func (d *dagExecution) prepareExecTask(task workflow.Task, outputs map[string]*workflow.TaskOutputValues) workflow.Task {
 	execTask := task
-	execTask.Env = env.MergeRunEnv(d.opts.baseEnv, task.Env, d.opts.runEnv)
+	merged := env.MergeRunEnv(d.opts.baseEnv, task.Env, d.opts.runEnv)
+	if len(merged) > 0 && len(outputs) > 0 {
+		resolved := make(map[string]string, len(merged))
+		for k, v := range merged {
+			resolved[k] = workflow.ResolveOutputRefs(v, outputs)
+		}
+		merged = resolved
+	}
+	execTask.Env = merged
 	execTask.Include = mergeIncludes(d.wf.Include, task.Include)
 	if execTask.BaseDir == "" {
 		if d.wf.BaseDir != "" {
@@ -346,16 +383,16 @@ func (d *dagExecution) prepareExecTask(task workflow.Task) workflow.Task {
 	return execTask
 }
 
-func (d *dagExecution) executeTaskWithRetries(task, execTask workflow.Task) (dagTaskState, int64, error) {
+func (d *dagExecution) executeTaskWithRetries(task, execTask workflow.Task) (dagTaskState, int64, *workflow.TaskOutputValues, error) {
 	c := d.engine.outColor()
 	d.logTaskStart(c, task)
 
 	taskRunID, err := d.engine.store.CreateTaskRunWithMeta(d.ctx, d.runID, task.ID, task.Runtime, task.Image)
 	if err != nil {
 		if d.engine.isKilled(d.runID) {
-			return dagAborted, -1, ErrRunKilled
+			return dagAborted, -1, nil, ErrRunKilled
 		}
-		return dagFailed, -1, fmt.Errorf("record task %q start: %w", task.ID, err)
+		return dagFailed, -1, nil, fmt.Errorf("record task %q start: %w", task.ID, err)
 	}
 
 	attempts := 1 + task.Retries
@@ -369,7 +406,19 @@ func (d *dagExecution) executeTaskWithRetries(task, execTask workflow.Task) (dag
 	for attempt := 1; attempt <= attempts; attempt++ {
 		if attempt > 1 {
 			if stoppedState, stopCode, stopErr, stopped := d.waitRetryDelay(c, task, taskRunID, attempt, attempts, retryDelay, lastExitCode, &combinedLogs); stopped {
-				return stoppedState, stopCode, stopErr
+				return stoppedState, stopCode, nil, stopErr
+			}
+		}
+
+		attemptTask := execTask
+		var hostOutputsPath string
+		if task.Flow == "" {
+			var prepErr error
+			hostOutputsPath, attemptTask.Env, prepErr = prepareTaskOutputsAttempt(d.hostWorkspace, task.ID, execTask.Env)
+			if prepErr != nil {
+				lastErr = prepErr
+				appendLogLine(&combinedLogs, fmt.Sprintf("[freud error] %v", prepErr))
+				continue
 			}
 		}
 
@@ -382,9 +431,9 @@ func (d *dagExecution) executeTaskWithRetries(task, execTask workflow.Task) (dag
 		var res *runner.Result
 		var runErr error
 		if task.Flow != "" {
-			res, runErr = d.engine.executeSubflowTask(attemptCtx, d.runID, taskRunID, d.wf, execTask, d.opts)
+			res, runErr = d.engine.executeSubflowTask(attemptCtx, d.runID, taskRunID, d.wf, attemptTask, d.opts)
 		} else {
-			res, runErr = d.engine.runTaskWithLiveLogs(attemptCtx, d.runID, d.hostWorkspace, taskRunID, execTask, combinedLogs.String())
+			res, runErr = d.engine.runTaskWithLiveLogs(attemptCtx, d.runID, d.hostWorkspace, taskRunID, attemptTask, combinedLogs.String())
 		}
 		timedOut := timeout > 0 && errors.Is(attemptCtx.Err(), context.DeadlineExceeded) && d.ctx.Err() == nil
 		if timeoutCancel != nil {
@@ -402,18 +451,29 @@ func (d *dagExecution) executeTaskWithRetries(task, execTask workflow.Task) (dag
 			appendLogLine(&combinedLogs, "[freud] Execution killed by user")
 			d.engine.markTaskFinished(taskRunID, db.StatusKilled, exitCode, combinedLogs.String())
 			d.engine.logOut("%s Task %s %s\n", term.Tag(c, "engine"), term.Key(c, fmt.Sprintf("%q", task.ID)), term.Status(c, "KILLED"))
-			return dagAborted, exitCode, ErrRunKilled
+			return dagAborted, exitCode, nil, ErrRunKilled
 		}
 
 		if runErr == nil && exitCode == 0 {
-			d.engine.markTaskFinished(taskRunID, db.StatusSuccess, exitCode, combinedLogs.String())
-			d.engine.logOut("%s Task %s %s %s\n",
-				term.Tag(c, "engine"),
-				term.Key(c, fmt.Sprintf("%q", task.ID)),
-				term.Status(c, "SUCCEEDED"),
-				term.Muted(c, fmt.Sprintf("(exit_code=%d)", exitCode)),
+			var (
+				taskOutputs *workflow.TaskOutputValues
+				outputsJSON string
+				outErr      error
 			)
-			return dagSuccess, exitCode, nil
+			if task.Flow == "" {
+				taskOutputs, outputsJSON, outErr = collectAndValidateTaskOutputs(task, d.hostWorkspace, hostOutputsPath)
+			}
+			if outErr == nil {
+				d.engine.markTaskFinishedWithOutputs(taskRunID, db.StatusSuccess, exitCode, combinedLogs.String(), outputsJSON)
+				d.engine.logOut("%s Task %s %s %s\n",
+					term.Tag(c, "engine"),
+					term.Key(c, fmt.Sprintf("%q", task.ID)),
+					term.Status(c, "SUCCEEDED"),
+					term.Muted(c, fmt.Sprintf("(exit_code=%d)", exitCode)),
+				)
+				return dagSuccess, exitCode, taskOutputs, nil
+			}
+			runErr = outErr
 		}
 
 		if timedOut {
@@ -436,7 +496,7 @@ func (d *dagExecution) executeTaskWithRetries(task, execTask workflow.Task) (dag
 		term.Status(c, "FAILED"),
 		term.Muted(c, fmt.Sprintf("(exit_code=%d)", lastExitCode)),
 	)
-	return dagFailed, lastExitCode, lastErr
+	return dagFailed, lastExitCode, nil, lastErr
 }
 
 func (d *dagExecution) waitRetryDelay(

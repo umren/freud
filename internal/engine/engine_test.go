@@ -879,3 +879,173 @@ func TestEngineWhenAndIfConditionalBranching(t *testing.T) {
 		t.Fatalf("downstream on_success task should not execute after upstream failure")
 	}
 }
+
+type outputsMockRunner struct {
+	mu           sync.Mutex
+	capturedEnvs map[string]map[string]string
+	attempts     map[string]int
+	onTask       func(attempt int, hostWorkspace string, task workflow.Task) (*runner.Result, error)
+}
+
+func (m *outputsMockRunner) RunTask(_ context.Context, _ string, hostWorkspace string, task workflow.Task) (*runner.Result, error) {
+	m.mu.Lock()
+	if m.capturedEnvs == nil {
+		m.capturedEnvs = make(map[string]map[string]string)
+	}
+	if m.attempts == nil {
+		m.attempts = make(map[string]int)
+	}
+	m.attempts[task.ID]++
+	attempt := m.attempts[task.ID]
+	envCopy := make(map[string]string, len(task.Env))
+	for k, v := range task.Env {
+		envCopy[k] = v
+	}
+	m.capturedEnvs[task.ID] = envCopy
+	m.mu.Unlock()
+
+	if m.onTask != nil {
+		return m.onTask(attempt, hostWorkspace, task)
+	}
+	return &runner.Result{ExitCode: 0}, nil
+}
+
+func TestEngineTaskOutputsEndToEndAndRetryValidation(t *testing.T) {
+	tmpDir := t.TempDir()
+	store, err := db.Open(filepath.Join(tmpDir, "outputs-engine.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	writeOutputsFn := func(rowCount int, writeFiles bool, staleRetryTest bool) func(int, string, workflow.Task) (*runner.Result, error) {
+		return func(attempt int, hostWS string, task workflow.Task) (*runner.Result, error) {
+			if task.ID == "extract" {
+				outPath := task.Env[envOutputsFileKey]
+				if !strings.HasPrefix(outPath, containerOutputsDir+"/") {
+					return nil, fmt.Errorf("expected %s under %s, got %q", envOutputsFileKey, containerOutputsDir, outPath)
+				}
+				rel := strings.TrimPrefix(outPath, "/workspace/")
+				hostOut := filepath.Join(hostWS, filepath.FromSlash(rel))
+
+				if staleRetryTest && attempt == 1 {
+					// On attempt 1 write valid output var, but forget the declared file so retry is triggered cleanly.
+					_ = os.WriteFile(hostOut, []byte(`{"row_count": 999}`), 0o644)
+					return &runner.Result{ExitCode: 0, Logs: "missing file on attempt 1\n"}, nil
+				}
+				if writeFiles {
+					dataDir := filepath.Join(hostWS, "data")
+					if err := os.MkdirAll(dataDir, 0o755); err != nil {
+						return nil, err
+					}
+					if err := os.WriteFile(filepath.Join(dataDir, "orders.csv"), []byte("id,amount\n1,100\n"), 0o644); err != nil {
+						return nil, err
+					}
+				}
+				if err := os.WriteFile(hostOut, []byte(fmt.Sprintf(`{"row_count": %d}`, rowCount)), 0o644); err != nil {
+					return nil, err
+				}
+			}
+			if task.ID == "parallel_side" {
+				outPath := task.Env[envOutputsFileKey]
+				hostOut := filepath.Join(hostWS, filepath.FromSlash(strings.TrimPrefix(outPath, "/workspace/")))
+				_ = os.WriteFile(hostOut, []byte(`{"side": "ok"}`), 0o644)
+			}
+			return &runner.Result{ExitCode: 0, Logs: "ok\n"}, nil
+		}
+	}
+
+	buildWF := func(retries int) *workflow.Workflow {
+		wf, err := workflow.Parse([]byte(fmt.Sprintf(`
+name: orders-dag
+tasks:
+  - id: extract
+    runtime: python
+    retries: %d
+    outputs:
+      vars: [row_count]
+      files:
+        orders: /workspace/data/orders.csv
+    script: print(1)
+  - id: parallel_side
+    runtime: python
+    outputs:
+      vars: [side]
+    script: print(2)
+  - id: transform
+    runtime: python
+    depends_on: [extract]
+    env:
+      INPUT_FILE: "{{ outputs.extract.files.orders }}"
+    script: print(3)
+  - id: notify
+    runtime: python
+    depends_on: [transform]
+    if: "{{ outputs.extract.vars.row_count }} > 0"
+    env:
+      ROW_COUNT: "${outputs.extract.vars.row_count}"
+    script: print(4)
+`, retries)))
+		if err != nil {
+			t.Fatalf("Parse workflow: %v", err)
+		}
+		return wf
+	}
+
+	// 1. Retry case: attempt 1 fails output file check -> retry runs cleanly -> row_count=42 triggers transform & notify.
+	mr1 := &outputsMockRunner{onTask: writeOutputsFn(42, true, true)}
+	eng1 := New(store, mr1, filepath.Join(tmpDir, "ws1"))
+	eng1.SetOutput(io.Discard, io.Discard)
+	runID1, err := eng1.Run(context.Background(), buildWF(1))
+	if err != nil {
+		t.Fatalf("run 1 failed: %v", err)
+	}
+	if mr1.attempts["extract"] != 2 {
+		t.Fatalf("expected 2 attempts for extract, got %d", mr1.attempts["extract"])
+	}
+	if got := mr1.capturedEnvs["transform"]["INPUT_FILE"]; got != "/workspace/data/orders.csv" {
+		t.Fatalf("expected INPUT_FILE injected, got %q", got)
+	}
+	if got := mr1.capturedEnvs["notify"]["ROW_COUNT"]; got != "42" {
+		t.Fatalf("expected ROW_COUNT=42 injected into notify, got %q", got)
+	}
+	if mr1.capturedEnvs["extract"][envOutputsFileKey] == mr1.capturedEnvs["parallel_side"][envOutputsFileKey] {
+		t.Fatalf("expected isolated per-task outputs files")
+	}
+
+	recs1, _ := store.ListTaskRuns(context.Background(), runID1)
+	byTask1 := make(map[string]db.TaskRunRecord, len(recs1))
+	for _, r := range recs1 {
+		byTask1[r.TaskID] = r
+	}
+	decoded := workflow.DecodeTaskOutputValues(byTask1["extract"].OutputsJSON.String)
+	if decoded == nil || decoded.Vars["row_count"] != "42" || decoded.Files["orders"] != "/workspace/data/orders.csv" {
+		t.Fatalf("unexpected persisted extract outputs: %+v raw=%q", decoded, byTask1["extract"].OutputsJSON.String)
+	}
+
+	// 2. Zero row_count skips notify cleanly while extract and transform succeed.
+	mr2 := &outputsMockRunner{onTask: writeOutputsFn(0, true, false)}
+	eng2 := New(store, mr2, filepath.Join(tmpDir, "ws2"))
+	eng2.SetOutput(io.Discard, io.Discard)
+	runID2, err := eng2.Run(context.Background(), buildWF(0))
+	if err != nil {
+		t.Fatalf("run 2 failed: %v", err)
+	}
+	recs2, _ := store.ListTaskRuns(context.Background(), runID2)
+	byTask2 := make(map[string]db.TaskRunRecord, len(recs2))
+	for _, r := range recs2 {
+		byTask2[r.TaskID] = r
+	}
+	if byTask2["transform"].Status != db.StatusSuccess || byTask2["notify"].Status != db.StatusSkipped {
+		t.Fatalf("expected transform SUCCESS and notify SKIPPED when row_count=0, got transform=%s notify=%s",
+			byTask2["transform"].Status, byTask2["notify"].Status)
+	}
+
+	// 3. Missing declared output var causes extract to fail even if container exit code is 0.
+	mrFail := &outputsMockRunner{}
+	engFail := New(store, mrFail, filepath.Join(tmpDir, "ws3"))
+	engFail.SetOutput(io.Discard, io.Discard)
+	if _, err := engFail.Run(context.Background(), buildWF(0)); err == nil || !strings.Contains(err.Error(), "did not produce declared output") {
+		t.Fatalf("expected declared output error, got %v", err)
+	}
+}

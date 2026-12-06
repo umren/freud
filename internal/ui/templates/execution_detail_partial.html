@@ -97,6 +97,14 @@
         </div>
       </div>
       <div class="card-body" x-show="!collapsed['{{.TaskID}}']">
+        {{if .Outputs}}
+        <div class="outputs-strip">
+          <span class="muted" style="font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.04em">Outputs</span>
+          {{range .Outputs}}
+          <span class="badge badge-neutral mono"><span class="muted">{{.Kind}}</span> <strong>{{.Key}}</strong> = {{.Value}}</span>
+          {{end}}
+        </div>
+        {{end}}
         {{if .Logs}}
           <pre class="log-box" x-ref="taskLog">{{.Logs}}</pre>
         {{else if eq .Status "RUNNING"}}

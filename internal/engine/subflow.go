@@ -173,10 +173,14 @@ func (e *Engine) updateTaskLogs(taskRunID int64, logs string) {
 }
 
 func (e *Engine) markTaskFinished(taskRunID int64, status string, exitCode int64, logs string) {
+	e.markTaskFinishedWithOutputs(taskRunID, status, exitCode, logs, "")
+}
+
+func (e *Engine) markTaskFinishedWithOutputs(taskRunID int64, status string, exitCode int64, logs, outputsJSON string) {
 	dbCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	if err := e.store.FinishTaskRun(dbCtx, taskRunID, status, exitCode, logs); err != nil {
+	if err := e.store.FinishTaskRunWithOutputs(dbCtx, taskRunID, status, exitCode, logs, outputsJSON); err != nil {
 		ec := e.errColor()
 		e.logErr("%s %s: failed to persist task_run %d status: %v\n",
 			term.Tag(ec, "engine"), term.Status(ec, "Warning"), taskRunID, err)

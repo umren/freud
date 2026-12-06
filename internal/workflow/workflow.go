@@ -59,6 +59,7 @@ type Task struct {
 	Include      []string          `yaml:"include,omitempty"`
 	DependsOn    []string          `yaml:"depends_on,omitempty"`
 	Env          map[string]string `yaml:"env,omitempty"`
+	Outputs      TaskOutputs       `yaml:"outputs,omitempty"`
 	Script       string            `yaml:"script,omitempty"`
 	BaseDir      string            `yaml:"-"`
 }
@@ -208,6 +209,9 @@ func (w *Workflow) Validate() error {
 			if t.Image != "" || len(t.Dependencies) > 0 || len(t.Include) > 0 || strings.TrimSpace(t.Script) != "" {
 				return fmt.Errorf("task %q with flow %q cannot set image, dependencies, include, or script", t.ID, t.Flow)
 			}
+			if !t.Outputs.IsEmpty() {
+				return fmt.Errorf("task %q with flow %q cannot set outputs", t.ID, t.Flow)
+			}
 			t.Runtime = RuntimeSubflow
 			taskByID[t.ID] = *t
 			continue
@@ -255,6 +259,10 @@ func (w *Workflow) Validate() error {
 			return fmt.Errorf("task %q: %w", t.ID, err)
 		}
 
+		if err := normalizeAndValidateTaskOutputs(t.ID, &t.Outputs); err != nil {
+			return err
+		}
+
 		if strings.TrimSpace(t.Script) == "" {
 			return fmt.Errorf("task %q script must not be empty", t.ID)
 		}
@@ -273,6 +281,9 @@ func (w *Workflow) Validate() error {
 	}
 
 	if _, err := w.TopologicalOrder(); err != nil {
+		return err
+	}
+	if err := validateTaskOutputReferences(w); err != nil {
 		return err
 	}
 	return nil

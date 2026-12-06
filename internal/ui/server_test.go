@@ -1451,4 +1451,35 @@ func TestAgentMadnessAndTokenScopesAPI(t *testing.T) {
 			t.Fatalf("expected %s audit entry, err=%v count=%d", action, err, len(logs))
 		}
 	}
+
+	// Verify task outputs appear on both Dream UI /executions/{id} and GET /api/v1/executions/{id}.
+	if err := store.CreateRun(context.Background(), "run-with-outputs", "orders-flow"); err != nil {
+		t.Fatal(err)
+	}
+	trOutID, err := store.CreateTaskRunWithMeta(context.Background(), "run-with-outputs", "extract", "python", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	outJSON := `{"vars":{"row_count":"1842"},"files":{"orders":"/workspace/data/orders.csv"}}`
+	if err := store.FinishTaskRunWithOutputs(context.Background(), trOutID, db.StatusSuccess, 0, "done\n", outJSON); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.FinishRun(context.Background(), "run-with-outputs", db.StatusSuccess); err != nil {
+		t.Fatal(err)
+	}
+
+	execPageReq := httptest.NewRequest(http.MethodGet, "/executions/run-with-outputs", nil)
+	execPageReq.AddCookie(aliceCookie)
+	execPageRec := httptest.NewRecorder()
+	h.ServeHTTP(execPageRec, execPageReq)
+	if execPageRec.Code != http.StatusOK || !strings.Contains(execPageRec.Body.String(), "row_count") ||
+		!strings.Contains(execPageRec.Body.String(), "1842") ||
+		!strings.Contains(execPageRec.Body.String(), "/workspace/data/orders.csv") {
+		t.Fatalf("expected task outputs rendered on execution detail HTML, got code=%d", execPageRec.Code)
+	}
+	if rec := doReq(h, http.MethodGet, "/api/v1/executions/run-with-outputs", aliceRead, ""); rec.Code != http.StatusOK ||
+		!strings.Contains(rec.Body.String(), `"row_count": "1842"`) ||
+		!strings.Contains(rec.Body.String(), `"/workspace/data/orders.csv"`) {
+		t.Fatalf("expected task outputs in API execution JSON, got %d: %s", rec.Code, rec.Body.String())
+	}
 }

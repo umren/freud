@@ -345,3 +345,109 @@ tasks:
 		}
 	}
 }
+
+func TestTaskOutputsValidationAndConditionOperators(t *testing.T) {
+	validYAML := `
+name: orders-pipeline
+tasks:
+  - id: extract
+    runtime: python
+    outputs:
+      vars: [row_count, status]
+      files:
+        orders: data/orders.csv
+        summary: /workspace/data/summary.json
+    script: print(1)
+  - id: transform
+    runtime: python
+    depends_on: [extract]
+    env:
+      INPUT_FILE: "{{ outputs.extract.files.orders }}"
+      EXTRACT_STATUS: "${outputs.extract.vars.status}"
+    script: print(2)
+  - id: notify
+    runtime: python
+    depends_on: [transform]
+    if: "{{ outputs.extract.vars.row_count }} > 0 && outputs.extract.vars.status == 'ok'"
+    env:
+      ROW_COUNT: "{{ outputs.extract.vars.row_count }}"
+    script: print(3)
+`
+	wf, err := Parse([]byte(validYAML))
+	if err != nil {
+		t.Fatalf("expected valid outputs workflow, got %v", err)
+	}
+	if got := wf.Tasks[0].Outputs.Files["orders"]; got != "/workspace/data/orders.csv" {
+		t.Fatalf("expected normalized /workspace path, got %q", got)
+	}
+
+	invalidCases := []struct {
+		name string
+		yaml string
+		want string
+	}{
+		{
+			name: "non ancestor reference",
+			yaml: "name: bad\ntasks:\n  - id: a\n    runtime: python\n    outputs:\n      vars: [cnt]\n    script: print(1)\n  - id: b\n    runtime: python\n    env:\n      X: \"{{ outputs.a.vars.cnt }}\"\n    script: print(2)\n",
+			want: "not in its depends_on chain",
+		},
+		{
+			name: "undeclared var reference",
+			yaml: "name: bad\ntasks:\n  - id: a\n    runtime: python\n    outputs:\n      vars: [cnt]\n    script: print(1)\n  - id: b\n    runtime: python\n    depends_on: [a]\n    if: \"${outputs.a.vars.missing} > 0\"\n    script: print(2)\n",
+			want: "undeclared output var",
+		},
+		{
+			name: "undeclared file reference",
+			yaml: "name: bad\ntasks:\n  - id: a\n    runtime: python\n    script: print(1)\n  - id: b\n    runtime: python\n    depends_on: [a]\n    env:\n      F: \"{{ outputs.a.files.orders }}\"\n    script: print(2)\n",
+			want: "undeclared output file",
+		},
+		{
+			name: "outside workspace file",
+			yaml: "name: bad\ntasks:\n  - id: a\n    runtime: python\n    outputs:\n      files:\n        bad: /etc/passwd\n    script: print(1)\n",
+			want: "must reside inside /workspace",
+		},
+		{
+			name: "traversal file path",
+			yaml: "name: bad\ntasks:\n  - id: a\n    runtime: python\n    outputs:\n      files:\n        bad: ../secret.txt\n    script: print(1)\n",
+			want: "must stay inside /workspace",
+		},
+		{
+			name: "subflow outputs disallowed",
+			yaml: "name: bad\ntasks:\n  - id: a\n    flow: child\n    outputs:\n      vars: [cnt]\n",
+			want: "cannot set outputs",
+		},
+	}
+	for _, tc := range invalidCases {
+		if _, err := Parse([]byte(tc.yaml)); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Fatalf("%s: expected error containing %q, got %v", tc.name, tc.want, err)
+		}
+	}
+
+	outs := map[string]*TaskOutputValues{
+		"extract": {
+			Vars:  map[string]string{"row_count": "1842", "score": "9.5", "zero": "0"},
+			Files: map[string]string{"orders": "/workspace/data/orders.csv"},
+		},
+	}
+	env := map[string]string{"THRESHOLD": "100"}
+	okCases := []struct {
+		expr string
+		want bool
+	}{
+		{`"{{ outputs.extract.vars.row_count }}" > 0`, true},
+		{`{{ outputs.extract.vars.row_count }} > ${THRESHOLD}`, true},
+		{`outputs.extract.vars.row_count >= 1842 && outputs.extract.vars.score > 9.1`, true},
+		{`${outputs.extract.vars.zero} > 0`, false},
+		{`${outputs.extract.vars.zero} <= 0 && ${outputs.extract.vars.row_count} < 2000`, true},
+		{`${outputs.extract.vars.missing} > 0`, false},
+	}
+	for _, tc := range okCases {
+		got, err := EvalConditionWithOutputs(tc.expr, env, outs)
+		if err != nil || got != tc.want {
+			t.Fatalf("EvalConditionWithOutputs(%q) = (%v, %v), want %v", tc.expr, got, err, tc.want)
+		}
+	}
+	if _, err := EvalConditionWithOutputs(`${outputs.extract.files.orders} > 0`, env, outs); err == nil {
+		t.Fatalf("expected error comparing non-numeric string with '>'")
+	}
+}

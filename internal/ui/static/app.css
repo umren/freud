@@ -744,3 +744,15 @@ tbody tr:hover { background: var(--hover-row); }
 .chart-col:hover .chart-bar {
   opacity: 0.88;
 }
+
+.outputs-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 8px 10px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+}

@@ -10,6 +10,7 @@ import (
 
 	"freud/internal/db"
 	"freud/internal/format"
+	"freud/internal/workflow"
 )
 
 func (m *Model) handleExecutionsKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
@@ -277,6 +278,9 @@ func (m *Model) renderExecutionDetail() string {
 			styleMuted.Render(computeTaskDuration(tr, now)),
 			styleKeyHint.Render("[a] auto-follow: "+followLabel),
 		)
+		if outLine := formatTaskOutputsSummary(tr.OutputsJSON.String); outLine != "" {
+			taskMeta += "\n" + styleSectionTitle.Render("Outputs: ") + styleMuted.Render(truncateText(outLine, max(20, w-14)))
+		}
 	}
 	taskStrip := strings.Join(taskTabs, " ")
 	if taskStrip == "" {
@@ -288,4 +292,20 @@ func (m *Model) renderExecutionDetail() string {
 	sections = append(sections, stylePanelFocused.Width(w).Render(logTitle+"\n"+m.logVP.View()))
 
 	return lipgloss.JoinVertical(lipgloss.Left, sections...)
+}
+
+func formatTaskOutputsSummary(rawJSON string) string {
+	entries := workflow.DecodeTaskOutputValues(rawJSON).SortedEntries()
+	if len(entries) == 0 {
+		return ""
+	}
+	parts := make([]string, 0, len(entries))
+	for _, e := range entries {
+		if e.Kind == "file" {
+			parts = append(parts, fmt.Sprintf("file:%s=%s", e.Key, e.Value))
+		} else {
+			parts = append(parts, fmt.Sprintf("%s=%s", e.Key, e.Value))
+		}
+	}
+	return strings.Join(parts, "  ")
 }

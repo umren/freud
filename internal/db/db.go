@@ -63,16 +63,17 @@ const runSelectCols = `id, workflow_name, status, created_at, finished_at, defin
 
 // TaskRunRecord represents a row in the task_runs table.
 type TaskRunRecord struct {
-	ID         int64
-	RunID      string
-	TaskID     string
-	Status     string
-	ExitCode   sql.NullInt64
-	Logs       sql.NullString
-	StartedAt  string
-	FinishedAt sql.NullString
-	Runtime    sql.NullString
-	Image      sql.NullString
+	ID          int64
+	RunID       string
+	TaskID      string
+	Status      string
+	ExitCode    sql.NullInt64
+	Logs        sql.NullString
+	StartedAt   string
+	FinishedAt  sql.NullString
+	Runtime     sql.NullString
+	Image       sql.NullString
+	OutputsJSON sql.NullString
 }
 
 // RunStats holds aggregate execution counts across all workflow runs.
@@ -286,6 +287,7 @@ func (s *Store) migrate() error {
 	finished_at TEXT,
 	runtime TEXT,
 	image TEXT,
+	outputs_json TEXT,
 	FOREIGN KEY (run_id) REFERENCES runs(id)
 )`, idCol, exitCodeCol),
 		`CREATE TABLE IF NOT EXISTS users (
@@ -348,6 +350,7 @@ func (s *Store) migrate() error {
 		{"runs", "triggered_by", "TEXT"},
 		{"task_runs", "runtime", "TEXT"},
 		{"task_runs", "image", "TEXT"},
+		{"task_runs", "outputs_json", "TEXT"},
 		{"api_tokens", "scope", "TEXT NOT NULL DEFAULT 'run'"},
 	}
 	for _, alt := range alterations {
@@ -391,6 +394,7 @@ func (s *Store) migrateMySQL() error {
 	finished_at VARCHAR(64),
 	runtime VARCHAR(64),
 	image VARCHAR(255),
+	outputs_json LONGTEXT,
 	INDEX idx_task_runs_run_id (run_id),
 	CONSTRAINT fk_task_runs_run_id FOREIGN KEY (run_id) REFERENCES runs(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
@@ -452,6 +456,7 @@ func (s *Store) migrateMySQL() error {
 		{"runs", "triggered_by", "VARCHAR(128)"},
 		{"task_runs", "runtime", "VARCHAR(64)"},
 		{"task_runs", "image", "VARCHAR(255)"},
+		{"task_runs", "outputs_json", "LONGTEXT"},
 		{"api_tokens", "scope", "VARCHAR(32) NOT NULL DEFAULT 'run'"},
 	}
 	for _, alt := range alterations {
@@ -610,11 +615,16 @@ func (s *Store) UpdateTaskRunLogs(ctx context.Context, taskRunID int64, logs str
 
 // FinishTaskRun records the final status, exit code, logs, and completion time of a task run.
 func (s *Store) FinishTaskRun(ctx context.Context, taskRunID int64, status string, exitCode int64, logs string) error {
+	return s.FinishTaskRunWithOutputs(ctx, taskRunID, status, exitCode, logs, "")
+}
+
+// FinishTaskRunWithOutputs records the final status, exit code, logs, serialized outputs, and completion time.
+func (s *Store) FinishTaskRunWithOutputs(ctx context.Context, taskRunID int64, status string, exitCode int64, logs, outputsJSON string) error {
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 	res, err := s.db.ExecContext(
 		ctx,
-		s.rebind(`UPDATE task_runs SET status = ?, exit_code = ?, logs = ?, finished_at = ? WHERE id = ?`),
-		status, exitCode, logs, now, taskRunID,
+		s.rebind(`UPDATE task_runs SET status = ?, exit_code = ?, logs = ?, outputs_json = ?, finished_at = ? WHERE id = ?`),
+		status, exitCode, logs, nullString(outputsJSON), now, taskRunID,
 	)
 	if err != nil {
 		return fmt.Errorf("update task run %d: %w", taskRunID, err)
@@ -859,7 +869,7 @@ func (s *Store) queryRuns(ctx context.Context, query string, args ...any) ([]Run
 func (s *Store) ListTaskRuns(ctx context.Context, runID string) ([]TaskRunRecord, error) {
 	rows, err := s.db.QueryContext(
 		ctx,
-		s.rebind(`SELECT id, run_id, task_id, status, exit_code, logs, started_at, finished_at, runtime, image FROM task_runs WHERE run_id = ? ORDER BY id ASC`),
+		s.rebind(`SELECT id, run_id, task_id, status, exit_code, logs, started_at, finished_at, runtime, image, outputs_json FROM task_runs WHERE run_id = ? ORDER BY id ASC`),
 		runID,
 	)
 	if err != nil {
@@ -881,6 +891,7 @@ func (s *Store) ListTaskRuns(ctx context.Context, runID string) ([]TaskRunRecord
 			&rec.FinishedAt,
 			&rec.Runtime,
 			&rec.Image,
+			&rec.OutputsJSON,
 		); err != nil {
 			return nil, fmt.Errorf("scan task run: %w", err)
 		}

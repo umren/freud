@@ -615,3 +615,31 @@ func TestListRunStatusPointsInRange(t *testing.T) {
 		t.Fatalf("unexpected point statuses: %+v", pts)
 	}
 }
+
+func TestTaskRunOutputsPersistence(t *testing.T) {
+	store, err := Open(filepath.Join(t.TempDir(), "outputs.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	ctx := context.Background()
+	if err := store.CreateRun(ctx, "run-out", "orders"); err != nil {
+		t.Fatal(err)
+	}
+	id, err := store.CreateTaskRunWithMeta(ctx, "run-out", "extract", "python", "python:3.12")
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload := `{"vars":{"row_count":"1842"},"files":{"orders":"/workspace/data/orders.csv"}}`
+	if err := store.FinishTaskRunWithOutputs(ctx, id, StatusSuccess, 0, "ok", payload); err != nil {
+		t.Fatal(err)
+	}
+	recs, err := store.ListTaskRuns(ctx, "run-out")
+	if err != nil || len(recs) != 1 {
+		t.Fatalf("ListTaskRuns: len=%d err=%v", len(recs), err)
+	}
+	if !recs[0].OutputsJSON.Valid || recs[0].OutputsJSON.String != payload {
+		t.Fatalf("unexpected outputs_json: %+v", recs[0].OutputsJSON)
+	}
+}
