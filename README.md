@@ -121,6 +121,11 @@ tasks:
 - **[`DOCS.md`](DOCS.md)** — complete reference for `freud.toml`, `FREUD_*` env vars, `.env` & per-run overrides, YAML validation rules, Dream UI pages, REST API `/api/v1/*`, Bearer token scopes (`read`/`run`/`write`), `agent_madness`, MCP tools/resources, Git sync, retention cleanup, PostgreSQL/MySQL setup, and tests.
 - **[`AGENTS.md`](AGENTS.md)** — operating rules and conventions for AI agents integrating with Freud.
 
+## 🗺️ Roadmap
+
+- **Built-in code editor in the Web UI** — a simple editor for flows and includes, right in the browser: open a workflow YAML or a shared include file, edit it, validate, and save without leaving the Dream UI or touching the filesystem by hand.
+- **Kubernetes workers** — distributed execution on Kubernetes: Freud tasks run as Jobs/Pods in the cluster instead of on a single Docker host, while the control plane stays the same single binary with the same YAML.
+
 ## 📄 License
 
 Freud is **100% open source** under the **[MIT License](LICENSE)** — free to use, modify, self-host, and build upon forever.
