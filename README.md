@@ -4,6 +4,20 @@ A lightweight, **production-ready**, **single-binary Go workflow orchestrator** 
 
 > 🚀 **Version 1.2 — Production-Ready** &nbsp;·&nbsp; 📖 **Full Technical Documentation:** [`DOCS.md`](DOCS.md) &nbsp;·&nbsp; 🤖 **AI Agents:** [`AGENTS.md`](AGENTS.md) &nbsp;·&nbsp; 📜 **License:** [MIT](LICENSE)
 
+## 📸 Screenshots
+
+**Dashboard** — execution overview, health metrics, and upcoming cron schedules
+
+![Freud Dashboard](docs/screenshots/dashboard.png)
+
+**Executions** — full run history with statuses, durations, and subflow markers
+
+![Freud Executions](docs/screenshots/executions.png)
+
+**API & Tokens** — REST API v1 and MCP endpoint reference with scoped Bearer tokens
+
+![Freud API and Tokens](docs/screenshots/api.png)
+
 ## 💡 Why Another Orchestrator?
 
 Most existing workflow orchestrators fall into one of two camps:
