@@ -35,10 +35,10 @@ Most existing workflow orchestrators fall into one of two camps:
 ## ✨ Highlights
 
 - 🪶 **Single binary (`CGO_ENABLED=0`)** — zero external runtime dependencies except Docker; SQLite works out of the box (PostgreSQL & MySQL/MariaDB also built in).
-- ⚡ **Parallel & resilient DAGs** — run independent branches concurrently (`concurrency` limit), configure `timeout` & `retries`, branch with `if:` expressions, and handle failures with `when: on_failure` / `always`.
+- ⚡ **Parallel & resilient DAGs** — run independent branches concurrently (`concurrency` limit), configure `timeout` & `retries`, pass validated `outputs` (`vars`/`files`) downstream, branch with numeric/boolean `if:` expressions, and handle failures with `when: on_failure` / `always`.
 - 🐳 **Polyglot Docker tasks** — run `python`, `js` (`bun`/`node`), or any custom `shell` image with automatic dependency layer caching (`orchestrator-cache:*`).
 - 📁 **Shared workspace & `/includes`** — steps share `/workspace` during a run and mount helper scripts read-only at `/includes` with zero copying.
-- 🖥️ **Dream Web UI + TUI** — inspect DAG topology, stream live task logs, manage users/audit logs, clean up old data, and trigger runs (even with one-off per-run `env` parameters).
+- 🖥️ **Dream Web UI + TUI** — monitor time-series execution charts with date presets, inspect DAG topology & task outputs, stream live logs, pause/resume schedules, optionally edit YAML/includes in browser (`allow_web_edit`), and trigger runs (even with one-off per-run `env` parameters).
 - ⏰ **Dynamic Cron Scheduler** — 5-field cron & macros (`@hourly`, `@daily`), automatically picking up workflow changes from disk every 15 seconds.
 - 🔄 **Git Sync** — pull workflows & includes from GitHub/GitLab/Gitea on a schedule or via push webhooks.
 - 🤖 **Agent-ready by design** — embedded JSON-RPC **MCP server** (`stdio` & HTTP `/mcp`), scoped REST API (`read` / `run` / `write`), YAML validation, and opt-in `agent_madness` editing.
@@ -118,7 +118,7 @@ tasks:
 
 ## 📚 Learn More
 
-- **[`DOCS.md`](DOCS.md)** — complete reference for `freud.toml`, `FREUD_*` env vars, `.env` & per-run overrides, YAML validation rules, Dream UI pages, REST API `/api/v1/*`, Bearer token scopes (`read`/`run`/`write`), `agent_madness`, MCP tools/resources, Git sync, retention cleanup, PostgreSQL/MySQL setup, and tests.
+- **[`DOCS.md`](DOCS.md)** — complete reference for `freud.toml`, `FREUD_*` env vars, `.env` & per-run overrides, YAML validation & `outputs`, Dream UI pages (`allow_web_edit`, charts, pause/resume), REST API `/api/v1/*`, Bearer token scopes (`read`/`run`/`write`), `agent_madness`, MCP tools/resources, Git sync, retention cleanup, PostgreSQL/MySQL setup, and tests.
 - **[`AGENTS.md`](AGENTS.md)** — operating rules and conventions for AI agents integrating with Freud.
 
 ## 🗺️ Roadmap

@@ -46,7 +46,7 @@ Freud compiles to a single pure-Go binary (`CGO_ENABLED=0`) with embedded Web UI
     ├── db/                 # SQLite, PostgreSQL, and MySQL/MariaDB migrations and state store
     ├── runner/             # Docker SDK execution, image pull/cache (`orchestrator-cache:*`), log capture, cleanup
     ├── engine/             # Pipeline orchestration, subflows (`flow:`), kill control, workspace lifecycle
-    ├── service/            # Shared DTOs, pagination, path-safe read & atomic `agent_madness` write/delete helpers
+    ├── service/            # Shared DTOs, pagination, path-safe reads, schedule pause, and atomic `agent_madness`/`allow_web_edit` writes
     ├── syncer/             # Git repository flow/include synchronization + GitHub/Gitea/GitLab push webhooks
     ├── maintenance/        # Age-based cleanup (runs, logs, workspaces, audit, sessions, Docker cache)
     ├── mcp/                # JSON-RPC 2.0 MCP server (`stdio` via `freud mcp` and Streamable HTTP `/mcp`)
@@ -519,7 +519,7 @@ Notes:
 - **MySQL / MariaDB** enforce `utf8mb4` (`LONGTEXT` for `logs` and `definition_json`) and `clientFoundRows=true`.
 - Managed tables:
   - **`runs`**: `id`, `workflow_name`, `status`, `created_at`, `finished_at`, `definition_json`, `parent_run_id`, `parent_task_id`, `triggered_by`
-  - **`task_runs`**: `id`, `run_id`, `task_id`, `status` (`RUNNING`, `SUCCESS`, `FAILED`, `KILLED`, `SKIPPED`), `exit_code`, `logs`, `started_at`, `finished_at`, `runtime`, `image`
+  - **`task_runs`**: `id`, `run_id`, `task_id`, `status` (`RUNNING`, `SUCCESS`, `FAILED`, `KILLED`, `SKIPPED`), `exit_code`, `logs`, `outputs_json`, `started_at`, `finished_at`, `runtime`, `image`
   - **`users`**: `id`, `username`, `password_hash`, `is_admin`, `created_at`
   - **`sessions`**: `token`, `username`, `expires_at`, `created_at`
   - **`api_tokens`**: `id`, `username`, `name`, `scope`, `prefix`, `token_hash`, `last_used_at`, `created_at`
