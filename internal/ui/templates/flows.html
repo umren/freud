@@ -1,9 +1,24 @@
 {{define "content"}}
+<div x-data="{ q: '', paramFlow: '', rows: [{k: '', v: ''}], showNew: {{if .ShowNew}}true{{else}}false{{end}} }">
 <div class="page-head">
   <div>
     <h1 class="page-title">Flows</h1>
-    <p class="page-sub">Workflow definitions discovered in <span class="mono">{{.FlowsDir}}/</span> (read-only)</p>
+    <p class="page-sub">
+      Workflow definitions discovered in <span class="mono">{{.FlowsDir}}/</span>
+      {{if .CanWebEdit}}
+        <span class="badge badge-success" style="margin-left:6px">Editable</span>
+      {{else if .SyncEnabled}}
+        <span class="badge badge-neutral" style="margin-left:6px">Git Sync (Read-Only)</span>
+      {{else}}
+        <span class="badge badge-neutral" style="margin-left:6px">Read-Only</span>
+      {{end}}
+    </p>
   </div>
+  {{if .CanWebEdit}}
+  <div class="toolbar">
+    <button type="button" class="btn btn-primary" @click="showNew = !showNew">+ New Flow</button>
+  </div>
+  {{end}}
 </div>
 
 {{if .SyncMsg}}
@@ -17,6 +32,26 @@
 {{end}}
 {{if .FlashErr}}
 <div class="alert-error">{{.FlashErr}}</div>
+{{end}}
+
+{{if .CanWebEdit}}
+<section class="card" x-show="showNew" x-cloak style="margin-bottom:18px">
+  <div class="card-head">
+    <h2 class="card-title">Create New Flow</h2>
+    <button type="button" class="btn" @click="showNew = false">Close</button>
+  </div>
+  <form method="POST" action="/flows/create" class="card-body">
+    <div class="toolbar" style="margin-bottom:10px">
+      <label class="muted" style="font-size:12px">Filename</label>
+      <input class="input mono" type="text" name="file" value="{{.NewFile}}" placeholder="my-pipeline.yaml" required style="min-width:260px">
+    </div>
+    <textarea name="yaml" class="code-editor" rows="14" spellcheck="false" @keydown.tab.prevent="const s=$el.selectionStart,e=$el.selectionEnd;$el.value=$el.value.slice(0,s)+'  '+$el.value.slice(e);$el.selectionStart=$el.selectionEnd=s+2">{{.NewYAML}}</textarea>
+    <div class="toolbar" style="justify-content:space-between;margin-top:10px">
+      <span class="muted" style="font-size:12px">Validated via YAML DAG parser before saving. <span class="mono">Tab</span> inserts 2 spaces.</span>
+      <button type="submit" class="btn btn-primary">Create Flow</button>
+    </div>
+  </form>
+</section>
 {{end}}
 
 {{if .Sync.Enabled}}
@@ -49,7 +84,6 @@
 </section>
 {{end}}
 
-<div x-data="{ q: '', paramFlow: '', rows: [{k: '', v: ''}] }">
   <section class="card" x-show="paramFlow !== ''" x-cloak style="margin-bottom:18px">
     <div class="card-head">
       <h2 class="card-title">Run <span class="mono" x-text="paramFlow"></span> with Parameters</h2>

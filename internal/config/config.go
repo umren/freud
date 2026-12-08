@@ -107,6 +107,7 @@ type Config struct {
 	EnvFile          string          `toml:"env_file"`
 	NoCache          bool            `toml:"no_cache"`
 	AgentMadness     bool            `toml:"agent_madness"`
+	AllowWebEdit     bool            `toml:"allow_web_edit"`
 	Dream            DreamConfig     `toml:"dream"`
 	TUI              TUIConfig       `toml:"tui"`
 	Sync             SyncConfig      `toml:"sync"`
@@ -123,6 +124,7 @@ type Overrides struct {
 	EnvFile       *string
 	NoCache       *bool
 	AgentMadness  *bool
+	AllowWebEdit  *bool
 	DreamPort     *int
 	Scheduler     *bool
 	NoAuth        *bool
@@ -368,6 +370,13 @@ func applyEnvVars(cfg *Config) error {
 		}
 		cfg.AgentMadness = b
 	}
+	if v := strings.TrimSpace(os.Getenv("FREUD_ALLOW_WEB_EDIT")); v != "" {
+		b, err := strconv.ParseBool(v)
+		if err != nil {
+			return fmt.Errorf("invalid FREUD_ALLOW_WEB_EDIT %q: %w", v, err)
+		}
+		cfg.AllowWebEdit = b
+	}
 	if v := strings.TrimSpace(os.Getenv("FREUD_PORT")); v != "" {
 		p, err := strconv.Atoi(v)
 		if err != nil {
@@ -494,6 +503,9 @@ func applyOverrides(cfg *Config, ov Overrides) {
 	}
 	if ov.AgentMadness != nil {
 		cfg.AgentMadness = *ov.AgentMadness
+	}
+	if ov.AllowWebEdit != nil {
+		cfg.AllowWebEdit = *ov.AllowWebEdit
 	}
 	if ov.DreamPort != nil {
 		cfg.Dream.Port = *ov.DreamPort

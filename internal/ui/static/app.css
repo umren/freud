@@ -756,3 +756,23 @@ tbody tr:hover { background: var(--hover-row); }
   border: 1px solid var(--border);
   border-radius: 7px;
 }
+
+.code-editor {
+  width: 100%;
+  min-height: 280px;
+  padding: 12px 14px;
+  font-family: var(--mono);
+  font-size: 12.5px;
+  line-height: 1.55;
+  tab-size: 2;
+  background: var(--code-bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  outline: none;
+  resize: vertical;
+}
+
+.code-editor:focus {
+  border-color: var(--accent);
+}

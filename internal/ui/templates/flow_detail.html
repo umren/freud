@@ -19,7 +19,13 @@
     </p>
   </div>
   <div class="toolbar">
-    <span class="badge badge-neutral">Read-Only</span>
+    {{if .CanWebEdit}}
+      <span class="badge badge-success">Editable</span>
+    {{else if .SyncEnabled}}
+      <span class="badge badge-neutral">Git Sync (Read-Only)</span>
+    {{else}}
+      <span class="badge badge-neutral">Read-Only</span>
+    {{end}}
     <form method="POST" action="/flows/{{.Flow.FileName}}/toggle" style="margin:0">
       <input type="hidden" name="paused" value="{{if .Paused}}false{{else}}true{{end}}">
       {{if .Paused}}
@@ -68,9 +74,9 @@
 {{end}}
 </div>
 
-<div x-data="{ tab: 'yaml', copied: false }">
+<div x-data="{ tab: 'yaml', copied: false, editing: {{if .EditMode}}true{{else}}false{{end}} }">
   <div class="tabs">
-    <button class="tab-btn" :class="{ active: tab === 'yaml' }" @click="tab = 'yaml'">YAML Source (Read-Only)</button>
+    <button class="tab-btn" :class="{ active: tab === 'yaml' }" @click="tab = 'yaml'">YAML Source{{if not .CanWebEdit}} (Read-Only){{end}}</button>
     <button class="tab-btn" :class="{ active: tab === 'topology' }" @click="tab = 'topology'">Topology ({{.Flow.TaskCount}} tasks)</button>
     <button class="tab-btn" :class="{ active: tab === 'executions' }" @click="tab = 'executions'">Recent Executions ({{len .RecentRuns}})</button>
   </div>
@@ -78,20 +84,46 @@
   <section class="card" x-show="tab === 'yaml'">
     <div class="card-head">
       <h2 class="card-title mono">{{.Flow.FileName}}</h2>
-      <button class="btn" @click="navigator.clipboard.writeText($refs.rawYaml.textContent); copied = true; setTimeout(() => copied = false, 1500)" x-text="copied ? 'Copied!' : 'Copy YAML'"></button>
+      <div class="toolbar">
+        {{if .CanWebEdit}}
+        <button type="button" class="btn" x-show="!editing" @click="editing = true">Edit YAML</button>
+        <form method="POST" action="/flows/{{.Flow.FileName}}/delete" style="margin:0" onsubmit="return confirm('Delete workflow {{.Flow.FileName}}?')">
+          <button type="submit" class="btn btn-danger">Delete</button>
+        </form>
+        {{end}}
+        <button class="btn" x-show="!editing" @click="navigator.clipboard.writeText($refs.rawYaml.textContent); copied = true; setTimeout(() => copied = false, 1500)" x-text="copied ? 'Copied!' : 'Copy YAML'"></button>
+      </div>
     </div>
     <div class="card-body">
-      <div class="code-wrap">
-        <div class="code-lines">
-          {{range .YAMLLines}}
-          <div class="code-line">
-            <span class="code-ln">{{.Number}}</span>
-            <span class="code-txt">{{.HTML}}</span>
+      <div x-show="!editing">
+        <div class="code-wrap">
+          <div class="code-lines">
+            {{range .YAMLLines}}
+            <div class="code-line">
+              <span class="code-ln">{{.Number}}</span>
+              <span class="code-txt">{{.HTML}}</span>
+            </div>
+            {{end}}
           </div>
-          {{end}}
         </div>
+        <pre x-ref="rawYaml" style="display:none">{{.Flow.RawYAML}}</pre>
       </div>
-      <pre x-ref="rawYaml" style="display:none">{{.Flow.RawYAML}}</pre>
+      {{if .CanWebEdit}}
+      <form method="POST" action="/flows/{{.Flow.FileName}}/save" x-show="editing" x-cloak>
+        <input type="hidden" name="base_sha256" value="{{.BaseSHA256}}">
+        <textarea name="yaml" class="code-editor" rows="22" spellcheck="false" @keydown.tab.prevent="const s=$el.selectionStart,e=$el.selectionEnd;$el.value=$el.value.slice(0,s)+'  '+$el.value.slice(e);$el.selectionStart=$el.selectionEnd=s+2">{{.EditYAML}}</textarea>
+        <div class="toolbar" style="justify-content:space-between;margin-top:12px">
+          <span class="muted" style="font-size:12px">
+            Validated before atomic save (<span class="mono">Tab</span> = 2 spaces). Running executions are unaffected.
+            <a href="/flows/{{.Flow.FileName}}" style="margin-left:8px">Reload disk version</a>
+          </span>
+          <div class="toolbar">
+            <a class="btn" href="/flows/{{.Flow.FileName}}">Cancel</a>
+            <button type="submit" class="btn btn-primary">Save YAML</button>
+          </div>
+        </div>
+      </form>
+      {{end}}
     </div>
   </section>
 

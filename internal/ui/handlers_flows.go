@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"freud/internal/auth"
 	"freud/internal/cron"
 	"freud/internal/engine"
 	"freud/internal/env"
@@ -37,14 +38,20 @@ type flowRowView struct {
 
 type flowsViewData struct {
 	basePageData
-	FlowsDir string
-	Flows    []flowRowView
-	CanRun   bool
-	Sync     syncer.Status
-	SyncMsg  string
-	SyncErr  string
-	FlashMsg string
-	FlashErr string
+	FlowsDir        string
+	Flows           []flowRowView
+	CanRun          bool
+	CanWebEdit      bool
+	SyncEnabled     bool
+	WebEditDisabled string
+	ShowNew         bool
+	NewFile         string
+	NewYAML         string
+	Sync            syncer.Status
+	SyncMsg         string
+	SyncErr         string
+	FlashMsg        string
+	FlashErr        string
 }
 
 type flowDetailItem struct {
@@ -58,38 +65,69 @@ type flowDetailItem struct {
 
 type flowDetailViewData struct {
 	basePageData
-	Flow       flowDetailItem
-	Paused     bool
-	CanRun     bool
-	NextRun    string
-	StartsIn   string
-	YAMLLines  []codeLine
-	DAG        DAGGraph
-	RecentRuns []runRowView
-	FlashMsg   string
-	FlashErr   string
+	Flow            flowDetailItem
+	Paused          bool
+	CanRun          bool
+	CanWebEdit      bool
+	SyncEnabled     bool
+	WebEditDisabled string
+	BaseSHA256      string
+	EditMode        bool
+	EditYAML        string
+	NextRun         string
+	StartsIn        string
+	YAMLLines       []codeLine
+	DAG             DAGGraph
+	RecentRuns      []runRowView
+	FlashMsg        string
+	FlashErr        string
 }
 
-func (s *Server) handleFlows(w http.ResponseWriter, r *http.Request) {
+func (s *Server) webEditState(r *http.Request) (canEdit, syncEnabled bool, statusCode int, reason string) {
+	syncEnabled = s.cfg.Syncer != nil && s.cfg.Syncer.Enabled()
+	if !s.cfg.AllowWebEdit {
+		return false, syncEnabled, http.StatusForbidden, "web editing is disabled (allow_web_edit = false)"
+	}
+	if syncEnabled {
+		return false, true, http.StatusConflict, "managed by Git Sync; editing is disabled while sync is enabled"
+	}
+	if s.cfg.EnableAuth {
+		cur := userFromRequest(r)
+		if cur == nil || !cur.IsAdmin {
+			return false, false, http.StatusForbidden, "admin privileges required to edit files"
+		}
+		if tok := apiTokenFromRequest(r); tok != nil && !auth.ScopeAllows(tok.Scope, auth.TokenScopeWrite) {
+			return false, false, http.StatusForbidden, fmt.Sprintf("token scope %q does not allow write operations", tok.Scope)
+		}
+	}
+	return true, false, http.StatusOK, ""
+}
+
+func (s *Server) requireWebEdit(w http.ResponseWriter, r *http.Request) bool {
+	ok, _, code, reason := s.webEditState(r)
+	if !ok {
+		http.Error(w, reason, code)
+		return false
+	}
+	return true
+}
+
+func (s *Server) buildFlowsViewData(r *http.Request) (flowsViewData, error) {
 	stats, err := s.store.GetRunStats(r.Context())
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
+		return flowsViewData{}, err
 	}
 	entries, err := workflow.LoadDir(s.cfg.FlowsDir)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
+		return flowsViewData{}, err
 	}
 	latestRuns, err := s.store.GetLatestRunByWorkflow(r.Context())
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
+		return flowsViewData{}, err
 	}
 	pausedFlows, err := s.store.ListPausedFlows(r.Context())
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
+		return flowsViewData{}, err
 	}
 
 	now := time.Now()
@@ -137,18 +175,32 @@ func (s *Server) handleFlows(w http.ResponseWriter, r *http.Request) {
 	if s.cfg.Syncer != nil {
 		syncStatus = s.cfg.Syncer.Status()
 	}
+	canEdit, syncOn, _, reason := s.webEditState(r)
 
-	s.renderPage(w, "flows", flowsViewData{
-		basePageData: s.newBaseData(r, "Flows", "flows", stats.Running),
-		FlowsDir:     s.cfg.FlowsDir,
-		Flows:        rows,
-		CanRun:       s.runner != nil,
-		Sync:         syncStatus,
-		SyncMsg:      r.URL.Query().Get("sync_msg"),
-		SyncErr:      r.URL.Query().Get("sync_err"),
-		FlashMsg:     r.URL.Query().Get("msg"),
-		FlashErr:     r.URL.Query().Get("err"),
-	})
+	return flowsViewData{
+		basePageData:    s.newBaseData(r, "Flows", "flows", stats.Running),
+		FlowsDir:        s.cfg.FlowsDir,
+		Flows:           rows,
+		CanRun:          s.runner != nil,
+		CanWebEdit:      canEdit,
+		SyncEnabled:     syncOn,
+		WebEditDisabled: reason,
+		NewYAML:         "name: new-flow\ntasks:\n  - id: step1\n    runtime: python\n    script: |\n      print('hello from freud')\n",
+		Sync:            syncStatus,
+		SyncMsg:         r.URL.Query().Get("sync_msg"),
+		SyncErr:         r.URL.Query().Get("sync_err"),
+		FlashMsg:        r.URL.Query().Get("msg"),
+		FlashErr:        r.URL.Query().Get("err"),
+	}, nil
+}
+
+func (s *Server) handleFlows(w http.ResponseWriter, r *http.Request) {
+	data, err := s.buildFlowsViewData(r)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	s.renderPage(w, "flows", data)
 }
 
 func (s *Server) handleSyncFlows(w http.ResponseWriter, r *http.Request) {
@@ -234,26 +286,18 @@ func (s *Server) launchFlowAsync(auditCtx context.Context, actor, source, extraD
 	return runID, http.StatusAccepted, nil
 }
 
-func (s *Server) handleFlowDetail(w http.ResponseWriter, r *http.Request) {
-	matched, ok := s.findFlowEntry(w, r.PathValue("file"))
-	if !ok {
-		return
-	}
-
+func (s *Server) buildFlowDetailViewData(r *http.Request, matched *workflow.WorkflowEntry) (flowDetailViewData, error) {
 	stats, err := s.store.GetRunStats(r.Context())
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
+		return flowDetailViewData{}, err
 	}
 	recentRaw, err := s.store.ListRunsByWorkflow(r.Context(), matched.Workflow.Name, 20)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
+		return flowDetailViewData{}, err
 	}
 	paused, err := s.store.IsFlowPaused(r.Context(), matched.FileName)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
+		return flowDetailViewData{}, err
 	}
 
 	now := time.Now()
@@ -281,7 +325,10 @@ func (s *Server) handleFlowDetail(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 
-	s.renderPage(w, "flow_detail", flowDetailViewData{
+	canEdit, syncOn, _, reason := s.webEditState(r)
+	normYAML := service.NormalizeLF(matched.RawYAML)
+
+	return flowDetailViewData{
 		basePageData: s.newBaseData(r, matched.Workflow.Name, "flows", stats.Running),
 		Flow: flowDetailItem{
 			Name:      matched.Workflow.Name,
@@ -289,18 +336,36 @@ func (s *Server) handleFlowDetail(w http.ResponseWriter, r *http.Request) {
 			FilePath:  matched.FilePath,
 			Cron:      matched.Workflow.Cron,
 			TaskCount: len(matched.Workflow.Tasks),
-			RawYAML:   matched.RawYAML,
+			RawYAML:   normYAML,
 		},
-		Paused:     paused,
-		CanRun:     s.runner != nil,
-		NextRun:    nextRun,
-		StartsIn:   startsIn,
-		YAMLLines:  HighlightWorkflowYAML(matched.RawYAML),
-		DAG:        BuildDAGLayout(dagInput),
-		RecentRuns: toRunRowViews(recentRaw, now),
-		FlashMsg:   r.URL.Query().Get("msg"),
-		FlashErr:   r.URL.Query().Get("err"),
-	})
+		Paused:          paused,
+		CanRun:          s.runner != nil,
+		CanWebEdit:      canEdit,
+		SyncEnabled:     syncOn,
+		WebEditDisabled: reason,
+		BaseSHA256:      service.ContentSHA256(normYAML),
+		EditYAML:        normYAML,
+		NextRun:         nextRun,
+		StartsIn:        startsIn,
+		YAMLLines:       HighlightWorkflowYAML(normYAML),
+		DAG:             BuildDAGLayout(dagInput),
+		RecentRuns:      toRunRowViews(recentRaw, now),
+		FlashMsg:        r.URL.Query().Get("msg"),
+		FlashErr:        r.URL.Query().Get("err"),
+	}, nil
+}
+
+func (s *Server) handleFlowDetail(w http.ResponseWriter, r *http.Request) {
+	matched, ok := s.findFlowEntry(w, r.PathValue("file"))
+	if !ok {
+		return
+	}
+	data, err := s.buildFlowDetailViewData(r, matched)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	s.renderPage(w, "flow_detail", data)
 }
 
 func parseRunEnvFromForm(r *http.Request) (map[string]string, error) {
@@ -413,4 +478,89 @@ func (s *Server) handleToggleFlowPause(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.Redirect(w, r, target, http.StatusSeeOther)
+}
+
+func (s *Server) handleCreateFlow(w http.ResponseWriter, r *http.Request) {
+	if !s.requireWebEdit(w, r) {
+		return
+	}
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "invalid form body", http.StatusBadRequest)
+		return
+	}
+	fileName := strings.TrimSpace(r.FormValue("file"))
+	rawYAML := service.NormalizeLF(r.FormValue("yaml"))
+
+	_, cleanName, wf, err := service.SaveFlowWithMode(s.cfg.FlowsDir, fileName, rawYAML, service.WriteModeCreateOnly, "")
+	if err != nil {
+		data, viewErr := s.buildFlowsViewData(r)
+		if viewErr != nil {
+			http.Error(w, viewErr.Error(), http.StatusInternalServerError)
+			return
+		}
+		data.ShowNew = true
+		data.NewFile = fileName
+		data.NewYAML = rawYAML
+		data.FlashErr = err.Error()
+		s.renderPage(w, "flows", data)
+		return
+	}
+
+	_ = s.store.RecordAudit(r.Context(), s.actorName(r), "FLOW_SAVED", cleanName, "dream", "action=created, workflow="+wf.Name)
+	http.Redirect(w, r, "/flows/"+url.PathEscape(cleanName)+"?msg="+url.QueryEscape("Created workflow "+cleanName), http.StatusSeeOther)
+}
+
+func (s *Server) handleSaveFlow(w http.ResponseWriter, r *http.Request) {
+	if !s.requireWebEdit(w, r) {
+		return
+	}
+	matched, ok := s.findFlowEntry(w, r.PathValue("file"))
+	if !ok {
+		return
+	}
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "invalid form body", http.StatusBadRequest)
+		return
+	}
+
+	rawYAML := service.NormalizeLF(r.FormValue("yaml"))
+	baseSHA := strings.TrimSpace(r.FormValue("base_sha256"))
+
+	_, cleanName, wf, err := service.SaveFlowWithMode(s.cfg.FlowsDir, matched.FileName, rawYAML, service.WriteModeOptimistic, baseSHA)
+	if err != nil {
+		data, viewErr := s.buildFlowDetailViewData(r, matched)
+		if viewErr != nil {
+			http.Error(w, viewErr.Error(), http.StatusInternalServerError)
+			return
+		}
+		data.EditMode = true
+		data.EditYAML = rawYAML
+		if baseSHA != "" {
+			data.BaseSHA256 = baseSHA
+		}
+		data.FlashErr = err.Error()
+		s.renderPage(w, "flow_detail", data)
+		return
+	}
+
+	_ = s.store.RecordAudit(r.Context(), s.actorName(r), "FLOW_SAVED", cleanName, "dream", "action=updated, workflow="+wf.Name)
+	http.Redirect(w, r, "/flows/"+url.PathEscape(cleanName)+"?msg="+url.QueryEscape("Saved "+cleanName), http.StatusSeeOther)
+}
+
+func (s *Server) handleDeleteFlow(w http.ResponseWriter, r *http.Request) {
+	if !s.requireWebEdit(w, r) {
+		return
+	}
+	cleanName, err := service.DeleteFlow(s.cfg.FlowsDir, r.PathValue("file"))
+	if err != nil {
+		target := "/flows?err=" + url.QueryEscape(err.Error())
+		if errors.Is(err, service.ErrFlowNotFound) {
+			http.NotFound(w, r)
+			return
+		}
+		http.Redirect(w, r, target, http.StatusSeeOther)
+		return
+	}
+	_ = s.store.RecordAudit(r.Context(), s.actorName(r), "FLOW_DELETED", cleanName, "dream", "")
+	http.Redirect(w, r, "/flows?msg="+url.QueryEscape("Deleted "+cleanName), http.StatusSeeOther)
 }

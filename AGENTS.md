@@ -26,9 +26,10 @@ Freud (`v1.2`, production-ready) is a single-binary Go container workflow orches
    - Shared scripts live under `includes/` (mounted read-only at `/includes` in containers; `PYTHONPATH` includes `/includes` for Python). Inspect them remotely via `list_includes` / `get_include` or `/api/v1/includes`.
    - Call `get_context` or `GET /api/v1/context` to see available `.env` variable **names** (`env_keys`) before writing `${VAR}` references; `.env` values are intentionally never exposed.
    - When diagnosing noisy task failures, pass `tail_lines` to `get_execution` / `run_flow` / `GET /api/v1/executions/{id}?tail_lines=100`.
-2. **Git Sync Awareness & `agent_madness`**
-   - Both `[sync].enabled` and `agent_madness` default to `false`.
-   - If `[sync]` is active (`sync.enabled = true`), manage workflow and include edits in the upstream Git repository and trigger `sync_flows` / `POST /api/v1/flows/sync`. Remote file writes/deletes (`PUT`/`DELETE` API and `save_*`/`delete_*` MCP tools) are automatically blocked whenever Git sync is enabled.
+2. **Git Sync Awareness, `agent_madness` & `allow_web_edit`**
+   - `[sync].enabled`, `agent_madness`, and `allow_web_edit` all default to `false`.
+   - If `[sync]` is active (`sync.enabled = true`), manage workflow and include edits in the upstream Git repository and trigger `sync_flows` / `POST /api/v1/flows/sync`. Remote file writes/deletes (`PUT`/`DELETE` API and `save_*`/`delete_*` MCP tools) and Dream UI edits are automatically blocked whenever Git sync is enabled.
+   - When `allow_web_edit = true` (`FREUD_ALLOW_WEB_EDIT=true` / `--allow-web-edit`) and Git sync is disabled, admin Dream UI users can create, edit (with optimistic `base_sha256` locking and CRLF→LF normalization), and delete flows/includes.
    - When `agent_madness = true` (`FREUD_AGENT_MADNESS=true` / `--agent-madness`) and Git sync is disabled, admin users with a `write`-scoped token (or browser session) can create, update, and delete flows (`PUT/DELETE /api/v1/flows/{file}`, `save_flow`, `delete_flow`) and includes (`PUT/DELETE /api/v1/includes/{path}`, `save_include`, `delete_include`). Check `get_context` / `GET /api/v1/context` (`writable_flows`, `writable_includes`, `write_block_reason`) before attempting writes.
 3. **MCP `stdio` Safety**
    - In `./freud mcp`, `stdout` is strictly reserved for JSON-RPC 2.0 messages (`os.Stdout` is redirected to `os.Stderr` in `main.go`). Never write logs or debug output to stdout in CLI/engine paths invoked by `mcp`.

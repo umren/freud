@@ -21,6 +21,7 @@ import (
 	"freud/internal/db"
 	"freud/internal/engine"
 	"freud/internal/maintenance"
+	"freud/internal/service"
 	"freud/internal/syncer"
 	"freud/internal/workflow"
 )
@@ -1481,5 +1482,191 @@ func TestAgentMadnessAndTokenScopesAPI(t *testing.T) {
 		!strings.Contains(rec.Body.String(), `"row_count": "1842"`) ||
 		!strings.Contains(rec.Body.String(), `"/workspace/data/orders.csv"`) {
 		t.Fatalf("expected task outputs in API execution JSON, got %d: %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestAllowWebEditUI(t *testing.T) {
+	tmp := t.TempDir()
+	flowsDir := filepath.Join(tmp, "flows")
+	includesDir := filepath.Join(tmp, "includes")
+	if err := os.MkdirAll(flowsDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(includesDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	baseYAML := "name: web-demo\ntasks:\n  - id: s1\n    runtime: python\n    script: print(1)\n"
+	if err := os.WriteFile(filepath.Join(flowsDir, "web.yaml"), []byte(baseYAML), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(includesDir, "mod.py"), []byte("X = 1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	store, err := db.Open(filepath.Join(tmp, "webedit.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	adminHash, _ := auth.HashPassword("secret123")
+	memberHash, _ := auth.HashPassword("secret123")
+	if _, err := store.CreateUser(context.Background(), "admin", adminHash, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.CreateUser(context.Background(), "bob", memberHash, false); err != nil {
+		t.Fatal(err)
+	}
+
+	loginAs := func(h http.Handler, username string) *http.Cookie {
+		form := url.Values{"username": {username}, "password": {"secret123"}}
+		req := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader(form.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		for _, c := range rec.Result().Cookies() {
+			if c.Name == sessionCookieName {
+				return c
+			}
+		}
+		t.Fatalf("missing session cookie for %s", username)
+		return nil
+	}
+	postForm := func(h http.Handler, path string, cookie *http.Cookie, vals url.Values) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(vals.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.AddCookie(cookie)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec
+	}
+
+	// 1. Default allow_web_edit=false -> Read-Only, POSTs return 403.
+	srvOff, err := NewServer(store, Config{
+		FlowsDir:    flowsDir,
+		IncludesDir: includesDir,
+		EnableAuth:  true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	hOff := srvOff.Handler()
+	adminCookie := loginAs(hOff, "admin")
+	if rec := postForm(hOff, "/flows/web.yaml/save", adminCookie, url.Values{"yaml": {baseYAML}, "base_sha256": {service.ContentSHA256(baseYAML)}}); rec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 when allow_web_edit=false, got %d", rec.Code)
+	}
+	if rec := postForm(hOff, "/includes/save", adminCookie, url.Values{"path": {"mod.py"}, "content": {"X=2"}, "base_sha256": {service.ContentSHA256("X = 1\n")}}); rec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for include save when allow_web_edit=false, got %d", rec.Code)
+	}
+
+	// 2. Git sync enabled -> blocked with 409 Conflict even when allow_web_edit=true.
+	syncCfg := config.Default()
+	syncCfg.FlowsDir = flowsDir
+	syncCfg.IncludesDir = includesDir
+	syncCfg.Sync = config.SyncConfig{Enabled: true, Repo: filepath.Join(tmp, "repo.git"), Branch: "main"}
+	gs, err := syncer.New(store, syncCfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srvSync, err := NewServer(store, Config{
+		FlowsDir:     flowsDir,
+		IncludesDir:  includesDir,
+		EnableAuth:   true,
+		AllowWebEdit: true,
+		Syncer:       gs,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	hSync := srvSync.Handler()
+	if rec := postForm(hSync, "/flows/web.yaml/save", adminCookie, url.Values{"yaml": {baseYAML}, "base_sha256": {service.ContentSHA256(baseYAML)}}); rec.Code != http.StatusConflict {
+		t.Fatalf("expected 409 Conflict when git sync enabled, got %d", rec.Code)
+	}
+
+	// 3. allow_web_edit=true without Git sync: member forbidden, admin edits + conflict detection works.
+	srvOn, err := NewServer(store, Config{
+		FlowsDir:     flowsDir,
+		IncludesDir:  includesDir,
+		EnableAuth:   true,
+		AllowWebEdit: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	hOn := srvOn.Handler()
+	bobCookie := loginAs(hOn, "bob")
+
+	// Non-admin member cannot edit.
+	if rec := postForm(hOn, "/flows/web.yaml/save", bobCookie, url.Values{"yaml": {baseYAML}, "base_sha256": {service.ContentSHA256(baseYAML)}}); rec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for non-admin member on web edit, got %d", rec.Code)
+	}
+	if rec := postForm(hOn, "/includes/create", bobCookie, url.Values{"path": {"a.py"}, "content": {"x=1"}}); rec.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 for non-admin member on include create, got %d", rec.Code)
+	}
+
+	// Admin creates a new flow -> CRLF normalized, audit logged.
+	newFlowYAML := "name: created-ui\r\ntasks:\r\n  - id: s1\r\n    runtime: python\r\n    script: print('created')\r\n"
+	rec := postForm(hOn, "/flows/create", adminCookie, url.Values{"file": {"created.yaml"}, "yaml": {newFlowYAML}})
+	if rec.Code != http.StatusSeeOther || !strings.Contains(rec.Header().Get("Location"), "/flows/created.yaml") {
+		t.Fatalf("expected redirect to created.yaml, got %d loc=%s", rec.Code, rec.Header().Get("Location"))
+	}
+
+	// Invalid YAML draft on save preserves draft text + error inline.
+	sha1 := service.ContentSHA256(baseYAML)
+	badSave := postForm(hOn, "/flows/web.yaml/save", adminCookie, url.Values{"yaml": {"name: broken\ntasks: []"}, "base_sha256": {sha1}})
+	if badSave.Code != http.StatusOK || !strings.Contains(badSave.Body.String(), "must define at least one task") || !strings.Contains(badSave.Body.String(), "name: broken") {
+		t.Fatalf("expected inline error preserving YAML draft, got %d", badSave.Code)
+	}
+
+	// Admin edits web.yaml cleanly; second concurrent user with stale SHA gets conflict without losing changes.
+	userAYAML := "name: web-demo\ntasks:\n  - id: s1\n    runtime: python\n    script: print('userA')\n"
+	okSave := postForm(hOn, "/flows/web.yaml/save", adminCookie, url.Values{"yaml": {userAYAML}, "base_sha256": {sha1}})
+	if okSave.Code != http.StatusSeeOther {
+		t.Fatalf("expected 303 redirect on valid save, got %d", okSave.Code)
+	}
+	userBYAML := "name: web-demo\ntasks:\n  - id: s1\n    runtime: python\n    script: print('userB')\n"
+	conflictSave := postForm(hOn, "/flows/web.yaml/save", adminCookie, url.Values{"yaml": {userBYAML}, "base_sha256": {sha1}})
+	if conflictSave.Code != http.StatusOK || !strings.Contains(conflictSave.Body.String(), "modified by another user") || !strings.Contains(conflictSave.Body.String(), "userB") {
+		t.Fatalf("expected conflict notice preserving userB draft, got %d", conflictSave.Code)
+	}
+	diskBytes, _ := os.ReadFile(filepath.Join(flowsDir, "web.yaml"))
+	if !strings.Contains(string(diskBytes), "userA") || strings.Contains(string(diskBytes), "userB") {
+		t.Fatalf("expected userA content preserved on disk after conflict, got %q", string(diskBytes))
+	}
+
+	// Admin deletes created.yaml.
+	delRec := postForm(hOn, "/flows/created.yaml/delete", adminCookie, url.Values{})
+	if delRec.Code != http.StatusSeeOther {
+		t.Fatalf("expected 303 after delete, got %d", delRec.Code)
+	}
+
+	// Includes: create, edit (with optimistic conflict check), and delete.
+	incCreate := postForm(hOn, "/includes/create", adminCookie, url.Values{"path": {"sub/helper.sh"}, "content": {"#!/bin/sh\r\necho hi\r\n"}})
+	if incCreate.Code != http.StatusSeeOther || !strings.Contains(incCreate.Header().Get("Location"), "sub%2Fhelper.sh") {
+		t.Fatalf("expected 303 after include create, got %d loc=%s", incCreate.Code, incCreate.Header().Get("Location"))
+	}
+	incBytes, _ := os.ReadFile(filepath.Join(includesDir, "sub/helper.sh"))
+	if strings.Contains(string(incBytes), "\r") {
+		t.Fatalf("expected CRLF normalized in include on create")
+	}
+	incSHA := service.ContentSHA256(string(incBytes))
+	incSave := postForm(hOn, "/includes/save", adminCookie, url.Values{"path": {"sub/helper.sh"}, "content": {"#!/bin/sh\necho v2\n"}, "base_sha256": {incSHA}})
+	if incSave.Code != http.StatusSeeOther {
+		t.Fatalf("expected 303 after include save, got %d", incSave.Code)
+	}
+	incConflict := postForm(hOn, "/includes/save", adminCookie, url.Values{"path": {"sub/helper.sh"}, "content": {"#!/bin/sh\necho stale\n"}, "base_sha256": {incSHA}})
+	if incConflict.Code != http.StatusOK || !strings.Contains(incConflict.Body.String(), "modified by another user") {
+		t.Fatalf("expected conflict error on stale include SHA, got %d", incConflict.Code)
+	}
+	incDel := postForm(hOn, "/includes/delete", adminCookie, url.Values{"path": {"sub/helper.sh"}})
+	if incDel.Code != http.StatusSeeOther {
+		t.Fatalf("expected 303 after include delete, got %d", incDel.Code)
+	}
+
+	for _, action := range []string{"FLOW_SAVED", "FLOW_DELETED", "INCLUDE_SAVED", "INCLUDE_DELETED"} {
+		logs, _, err := store.ListAuditLogsPage(context.Background(), db.AuditQuery{Action: action, Limit: 5})
+		if err != nil || len(logs) == 0 || logs[0].Source != "dream" {
+			t.Fatalf("expected %s dream audit entry, err=%v logs=%+v", action, err, logs)
+		}
 	}
 }

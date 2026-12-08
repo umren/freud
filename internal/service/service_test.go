@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"freud/internal/db"
@@ -204,5 +205,38 @@ tasks:
 	}
 	if data, err := os.ReadFile(outsideFile); err != nil || string(data) != "TOP_SECRET" {
 		t.Fatalf("outsideFile was modified or removed: data=%q err=%v", string(data), err)
+	}
+
+	// Web edit helpers: CRLF normalization, create-only conflict, optimistic SHA conflict checks.
+	crlfYAML := "name: crlf-flow\r\ntasks:\r\n  - id: s1\r\n    runtime: python\r\n    script: print(1)\r\n"
+	created, clean, _, err := SaveFlowWithMode(flowsDir, "crlf.yaml", crlfYAML, WriteModeCreateOnly, "")
+	if err != nil || !created || clean != "crlf.yaml" {
+		t.Fatalf("SaveFlowWithMode CreateOnly failed: created=%v clean=%q err=%v", created, clean, err)
+	}
+	diskFlow, _ := os.ReadFile(filepath.Join(flowsDir, "crlf.yaml"))
+	if strings.Contains(string(diskFlow), "\r") {
+		t.Fatalf("expected CRLF normalized to LF on disk, got %q", string(diskFlow))
+	}
+	if _, _, _, err := SaveFlowWithMode(flowsDir, "crlf.yaml", validYAML, WriteModeCreateOnly, ""); !errors.Is(err, ErrConflict) {
+		t.Fatalf("expected ErrConflict recreating existing flow, got %v", err)
+	}
+	baseSHA := ContentSHA256(string(diskFlow))
+	updatedFlow := "name: crlf-flow\ntasks:\n  - id: s1\n    runtime: python\n    script: print(2)\n"
+	if _, _, _, err := SaveFlowWithMode(flowsDir, "crlf.yaml", updatedFlow, WriteModeOptimistic, baseSHA); err != nil {
+		t.Fatalf("SaveFlowWithMode Optimistic valid SHA failed: %v", err)
+	}
+	if _, _, _, err := SaveFlowWithMode(flowsDir, "crlf.yaml", updatedFlow, WriteModeOptimistic, baseSHA); !errors.Is(err, ErrConflict) {
+		t.Fatalf("expected ErrConflict on stale SHA, got %v", err)
+	}
+
+	if _, _, _, err := SaveIncludeWithMode(incDir, "helper.sh", "echo 1\r\necho 2\r\n", WriteModeCreateOnly, ""); err != nil {
+		t.Fatalf("SaveIncludeWithMode CreateOnly failed: %v", err)
+	}
+	diskInc, _ := os.ReadFile(filepath.Join(incDir, "helper.sh"))
+	if strings.Contains(string(diskInc), "\r") {
+		t.Fatalf("expected CRLF normalized in include file, got %q", string(diskInc))
+	}
+	if _, _, _, err := SaveIncludeWithMode(incDir, "helper.sh", "echo 3\n", WriteModeOptimistic, "wrong-sha"); !errors.Is(err, ErrConflict) {
+		t.Fatalf("expected ErrConflict on stale include SHA, got %v", err)
 	}
 }

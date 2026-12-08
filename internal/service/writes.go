@@ -1,13 +1,78 @@
 package service
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"freud/internal/workflow"
 )
+
+var fileWriteMu sync.Mutex
+
+// WriteMode controls existence and optimistic concurrency checks during file writes.
+type WriteMode int
+
+const (
+	// WriteModeUpsert creates or overwrites unconditionally (used by API/MCP agent_madness).
+	WriteModeUpsert WriteMode = iota
+	// WriteModeCreateOnly fails with ErrConflict if the target file already exists.
+	WriteModeCreateOnly
+	// WriteModeOptimistic requires target existence and a matching ContentSHA256 before writing.
+	WriteModeOptimistic
+)
+
+// NormalizeLF normalizes CRLF / CR browser line endings to Unix LF.
+func NormalizeLF(s string) string {
+	s = strings.ReplaceAll(s, "\r\n", "\n")
+	return strings.ReplaceAll(s, "\r", "\n")
+}
+
+// ContentSHA256 returns the lowercase hex SHA-256 digest of line-normalized content.
+func ContentSHA256(s string) string {
+	sum := sha256.Sum256([]byte(NormalizeLF(s)))
+	return hex.EncodeToString(sum[:])
+}
+
+func checkTargetForWrite(target string, sentinel error, displayName string, mode WriteMode, expectedBaseSHA string) (created bool, err error) {
+	info, statErr := os.Lstat(target)
+	if os.IsNotExist(statErr) {
+		if mode == WriteModeOptimistic {
+			return false, fmt.Errorf("%w: %q was deleted or moved; save as a new file instead", ErrConflict, displayName)
+		}
+		return true, nil
+	}
+	if statErr != nil {
+		return false, statErr
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		return false, fmt.Errorf("%w: symlinks are not allowed (%q)", sentinel, displayName)
+	}
+	if info.IsDir() {
+		return false, fmt.Errorf("%w: %q is a directory", sentinel, displayName)
+	}
+
+	switch mode {
+	case WriteModeCreateOnly:
+		return false, fmt.Errorf("%w: %q already exists", ErrConflict, displayName)
+	case WriteModeOptimistic:
+		if strings.TrimSpace(expectedBaseSHA) == "" {
+			return false, fmt.Errorf("%w: missing base version checksum for %q; reload before saving", ErrConflict, displayName)
+		}
+		diskBytes, readErr := os.ReadFile(target)
+		if readErr != nil {
+			return false, readErr
+		}
+		if ContentSHA256(string(diskBytes)) != expectedBaseSHA {
+			return false, fmt.Errorf("%w: %q was modified by another user or process; reload to avoid overwriting their changes", ErrConflict, displayName)
+		}
+	}
+	return false, nil
+}
 
 func validateFlatFlowFileName(fileName string) (string, error) {
 	trimmed := strings.TrimSpace(fileName)
@@ -44,30 +109,34 @@ func writeFileAtomic(dst string, data []byte) error {
 
 // SaveFlow pre-validates rawYAML via workflow.Parse and atomically writes flowsDir/fileName.
 func SaveFlow(flowsDir, fileName, rawYAML string) (created bool, cleanName string, wf *workflow.Workflow, err error) {
+	return SaveFlowWithMode(flowsDir, fileName, rawYAML, WriteModeUpsert, "")
+}
+
+// SaveFlowWithMode validates rawYAML, normalizes CRLF to LF, enforces mode/SHA checks, and atomically writes flowsDir/fileName.
+func SaveFlowWithMode(flowsDir, fileName, rawYAML string, mode WriteMode, expectedBaseSHA string) (created bool, cleanName string, wf *workflow.Workflow, err error) {
 	cleanName, err = validateFlatFlowFileName(fileName)
 	if err != nil {
 		return false, "", nil, err
 	}
-	if strings.TrimSpace(rawYAML) == "" {
+	normalized := NormalizeLF(rawYAML)
+	if strings.TrimSpace(normalized) == "" {
 		return false, "", nil, fmt.Errorf("%w: yaml content is required", ErrInvalidFlow)
 	}
-	wf, err = workflow.Parse([]byte(rawYAML))
+	wf, err = workflow.Parse([]byte(normalized))
 	if err != nil {
 		return false, "", nil, fmt.Errorf("%w: %v", ErrInvalidFlow, err)
 	}
 
 	target := filepath.Join(flowsDir, cleanName)
-	if info, statErr := os.Lstat(target); os.IsNotExist(statErr) {
-		created = true
-	} else if statErr != nil {
-		return false, "", nil, statErr
-	} else if info.Mode()&os.ModeSymlink != 0 {
-		return false, "", nil, fmt.Errorf("%w: symlinks are not allowed (%q)", ErrInvalidFlow, cleanName)
-	} else if info.IsDir() {
-		return false, "", nil, fmt.Errorf("%w: %q is a directory", ErrInvalidFlow, cleanName)
+	fileWriteMu.Lock()
+	defer fileWriteMu.Unlock()
+
+	created, err = checkTargetForWrite(target, ErrInvalidFlow, cleanName, mode, expectedBaseSHA)
+	if err != nil {
+		return false, "", nil, err
 	}
 
-	if err := writeFileAtomic(target, []byte(rawYAML)); err != nil {
+	if err := writeFileAtomic(target, []byte(normalized)); err != nil {
 		return false, "", nil, err
 	}
 	return created, cleanName, wf, nil
@@ -80,6 +149,10 @@ func DeleteFlow(flowsDir, fileName string) (string, error) {
 		return "", err
 	}
 	target := filepath.Join(flowsDir, cleanName)
+
+	fileWriteMu.Lock()
+	defer fileWriteMu.Unlock()
+
 	info, err := os.Lstat(target)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -173,27 +246,32 @@ func ensureNoSymlinksUnderRoot(absRoot, cleanSlash string, invalidSentinel error
 
 // SaveInclude atomically writes content under includesDir up to MaxIncludePreviewBytes.
 func SaveInclude(includesDir, relPath, content string) (created bool, cleanPath string, size int64, err error) {
-	if int64(len(content)) > MaxIncludePreviewBytes {
+	return SaveIncludeWithMode(includesDir, relPath, content, WriteModeUpsert, "")
+}
+
+// SaveIncludeWithMode normalizes CRLF to LF, enforces size/path/mode/SHA checks, and atomically writes content under includesDir.
+func SaveIncludeWithMode(includesDir, relPath, content string, mode WriteMode, expectedBaseSHA string) (created bool, cleanPath string, size int64, err error) {
+	normalized := NormalizeLF(content)
+	if int64(len(normalized)) > MaxIncludePreviewBytes {
 		return false, "", 0, fmt.Errorf("%w: content exceeds %d byte limit", ErrInvalidInclude, MaxIncludePreviewBytes)
 	}
 	_, target, cleanPath, err := resolveSafeIncludeWritePath(includesDir, relPath)
 	if err != nil {
 		return false, "", 0, err
 	}
-	if info, statErr := os.Lstat(target); os.IsNotExist(statErr) {
-		created = true
-	} else if statErr != nil {
-		return false, "", 0, statErr
-	} else if info.Mode()&os.ModeSymlink != 0 {
-		return false, "", 0, fmt.Errorf("%w: symlinks are not allowed (%q)", ErrInvalidInclude, relPath)
-	} else if info.IsDir() {
-		return false, "", 0, fmt.Errorf("%w: %q is a directory", ErrInvalidInclude, relPath)
-	}
 
-	if err := writeFileAtomic(target, []byte(content)); err != nil {
+	fileWriteMu.Lock()
+	defer fileWriteMu.Unlock()
+
+	created, err = checkTargetForWrite(target, ErrInvalidInclude, cleanPath, mode, expectedBaseSHA)
+	if err != nil {
 		return false, "", 0, err
 	}
-	return created, cleanPath, int64(len(content)), nil
+
+	if err := writeFileAtomic(target, []byte(normalized)); err != nil {
+		return false, "", 0, err
+	}
+	return created, cleanPath, int64(len(normalized)), nil
 }
 
 // DeleteInclude safely removes a shared file inside includesDir.
@@ -202,6 +280,10 @@ func DeleteInclude(includesDir, relPath string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+
+	fileWriteMu.Lock()
+	defer fileWriteMu.Unlock()
+
 	info, err := os.Lstat(target)
 	if err != nil {
 		if os.IsNotExist(err) {

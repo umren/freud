@@ -40,6 +40,7 @@ type Config struct {
 	SchedulerOn  bool
 	EnableAuth   bool
 	AgentMadness bool
+	AllowWebEdit bool
 	Runner       AsyncFlowRunner
 	Syncer       *syncer.Syncer
 	Maintenance  *maintenance.Service
@@ -168,15 +169,21 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /partials/dashboard", s.handleDashboardPartial)
 	mux.HandleFunc("GET /flows", s.handleFlows)
 	mux.HandleFunc("POST /flows/sync", s.handleSyncFlows)
+	mux.HandleFunc("POST /flows/create", s.handleCreateFlow)
 	mux.HandleFunc("GET /flows/{file}", s.handleFlowDetail)
 	mux.HandleFunc("POST /flows/{file}/run", s.handleRunFlow)
 	mux.HandleFunc("POST /flows/{file}/toggle", s.handleToggleFlowPause)
+	mux.HandleFunc("POST /flows/{file}/save", s.handleSaveFlow)
+	mux.HandleFunc("POST /flows/{file}/delete", s.handleDeleteFlow)
 	mux.HandleFunc("GET /executions", s.handleExecutions)
 	mux.HandleFunc("GET /partials/executions", s.handleExecutionsPartial)
 	mux.HandleFunc("GET /executions/{id}", s.handleExecutionDetail)
 	mux.HandleFunc("POST /executions/{id}/kill", s.handleKillExecution)
 	mux.HandleFunc("GET /partials/executions/{id}", s.handleExecutionDetailPartial)
 	mux.HandleFunc("GET /includes", s.handleIncludes)
+	mux.HandleFunc("POST /includes/create", s.handleCreateInclude)
+	mux.HandleFunc("POST /includes/save", s.handleSaveInclude)
+	mux.HandleFunc("POST /includes/delete", s.handleDeleteInclude)
 	mux.HandleFunc("GET /api", s.handleAPIDocsPage)
 	mux.HandleFunc("GET /audit", s.handleAuditPage)
 	mux.HandleFunc("GET /maintenance", s.handleMaintenancePage)

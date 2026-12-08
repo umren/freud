@@ -108,6 +108,7 @@ Starts the embedded Web UI + JSON REST API + Streamable HTTP `/mcp` (port `4321`
 ./freud dream
 ./freud dream --port 4321 --flows-dir flows --includes-dir includes --scheduler
 ./freud dream --agent-madness --scheduler
+./freud dream --allow-web-edit --scheduler
 ./freud dream --no-auth
 ```
 
@@ -116,9 +117,9 @@ On the very first launch with authentication enabled (when no admin exists), ope
 Dream Web UI pages:
 
 - **Dashboard (`/`)**: execution stats, success rate, interactive time-series chart (`Success` vs `Failed` with `24h` / `7d` / `30d` presets and custom `from`/`to` date range filters), upcoming cron schedules, and recent runs (auto-refreshes via HTMX).
-- **Flows (`/flows`, `/flows/{file}`)**: discovered YAML flows, Git sync card & **Sync Now**, cron schedule & pause/resume toggle (pauses automatic cron triggers only while keeping manual runs enabled), SVG dependency graph, syntax-highlighted YAML viewer, 1-click **Run**, and **Run with Env** parameter form.
+- **Flows (`/flows`, `/flows/{file}`)**: discovered YAML flows, Git sync card & **Sync Now**, cron schedule & pause/resume toggle (pauses automatic cron triggers only while keeping manual runs enabled), optional in-UI YAML editor/creator/delete (`allow_web_edit = true` for admins when Git sync is off), SVG dependency graph, syntax-highlighted YAML viewer, 1-click **Run**, and **Run with Env** parameter form.
 - **Executions (`/executions`, `/executions/{id}`)**: paginated run history, status filter, search, `triggered_by`, streaming task logs, Gantt timeline, execution DAG, and **Kill** button.
-- **Includes (`/includes`)**: file browser and viewer for `includes/`.
+- **Includes (`/includes`)**: file browser, viewer, and optional web editor (`allow_web_edit = true` for admins when Git sync is off) for `includes/`.
 - **API (`/api`)**: interactive endpoint & MCP tool reference plus personal API token generator (`read` / `run` / `write` scopes) and revocation table.
 - **Users & Audit (`/audit`)**: paginated audit trail (`SETUP_ADMIN`, `LOGIN`, `LOGOUT`, `FLOW_RUN`, `FLOW_KILL`, `FLOW_PAUSED`, `FLOW_RESUMED`, `FLOW_SAVED`, `FLOW_DELETED`, `INCLUDE_SAVED`, `INCLUDE_DELETED`, `USER_CREATED`, `USER_DELETED`, `PASSWORD_CHANGED`, `TOKEN_CREATED`, `TOKEN_REVOKED`, `FLOW_SYNC`, `FLOW_SYNC_FAILED`, `RETENTION_CLEANUP`, `RETENTION_UPDATED`, `CACHE_CLEARED`), password updates, and admin user management.
 - **Maintenance (`/maintenance`)**: storage metrics (DB rows & SQLite size, `workspaces/` size, Docker cache images), live retention policy controls, **Run Cleanup Now**, and Docker cache clearing.
@@ -147,8 +148,8 @@ Inspect or clear cached `orchestrator-cache:*` Docker images:
 
 Everything works out of the box with zero configuration (`orchestrator.db`, `workspaces/`, `flows/`, `includes/` in the current working directory). Configuration precedence (highest wins):
 
-1. **CLI flags**: `--config`, `--db`, `--flows-dir`, `--includes-dir`, `--workspaces-dir`, `--env-file`, `--no-cache`, `--agent-madness`, `--port`, `--scheduler`, `--no-auth`, `--token` (on `mcp`), `-e`/`--env` (on `run`)
-2. **Environment variables**: `FREUD_CONFIG`, `FREUD_DB`, `FREUD_FLOWS_DIR`, `FREUD_INCLUDES_DIR`, `FREUD_WORKSPACES_DIR`, `FREUD_ENV_FILE`, `FREUD_NO_CACHE`, `FREUD_AGENT_MADNESS`, `FREUD_PORT`, `FREUD_SCHEDULER`, `FREUD_NO_AUTH`, `FREUD_ADMIN_PASSWORD`, `FREUD_MCP_TOKEN`
+1. **CLI flags**: `--config`, `--db`, `--flows-dir`, `--includes-dir`, `--workspaces-dir`, `--env-file`, `--no-cache`, `--agent-madness`, `--allow-web-edit`, `--port`, `--scheduler`, `--no-auth`, `--token` (on `mcp`), `-e`/`--env` (on `run`)
+2. **Environment variables**: `FREUD_CONFIG`, `FREUD_DB`, `FREUD_FLOWS_DIR`, `FREUD_INCLUDES_DIR`, `FREUD_WORKSPACES_DIR`, `FREUD_ENV_FILE`, `FREUD_NO_CACHE`, `FREUD_AGENT_MADNESS`, `FREUD_ALLOW_WEB_EDIT`, `FREUD_PORT`, `FREUD_SCHEDULER`, `FREUD_NO_AUTH`, `FREUD_ADMIN_PASSWORD`, `FREUD_MCP_TOKEN`
 3. **Optional `freud.toml`** in the current directory (or via `--config <path>`):
 
 ```toml
@@ -159,6 +160,7 @@ includes_dir = "./shared_libs"
 env_file = ".env.prod"
 no_cache = false
 agent_madness = false               # opt-in: allow admin + write tokens to edit/delete flows & includes when [sync].enabled = false
+allow_web_edit = false              # opt-in: allow admin browser users to create/edit/delete flows & includes in Dream UI when [sync].enabled = false
 
 [dream]
 port = 4321

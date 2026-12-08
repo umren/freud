@@ -21,6 +21,8 @@ var (
 	ErrExecutionNotFound = errors.New("execution not found")
 	// ErrInvalidStatus indicates an unsupported execution status filter value.
 	ErrInvalidStatus = errors.New("invalid status filter")
+	// ErrConflict indicates an optimistic concurrency or duplicate-create conflict while saving a file.
+	ErrConflict = errors.New("file conflict")
 )
 
 // FlowSummary is the shared DTO for flow listings in REST API and MCP.

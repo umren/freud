@@ -71,6 +71,7 @@ type cliFlagBindings struct {
 	envFile       string
 	noCache       bool
 	agentMadness  bool
+	allowWebEdit  bool
 	port          int
 	scheduler     bool
 	noAuth        bool
@@ -92,6 +93,7 @@ func registerDreamFlags(fs *flag.FlagSet, b *cliFlagBindings) {
 	fs.IntVar(&b.port, "port", config.DefaultDreamPort, "HTTP port to serve the Freud web UI")
 	fs.BoolVar(&b.scheduler, "scheduler", false, "Enable background cron execution for scheduled flows")
 	fs.BoolVar(&b.noAuth, "no-auth", false, "Disable Dream Web UI authentication")
+	fs.BoolVar(&b.allowWebEdit, "allow-web-edit", false, "Allow admin users to edit flows and includes in Dream Web UI when Git sync is disabled")
 }
 
 func registerTUIFlags(fs *flag.FlagSet, b *cliFlagBindings) {
@@ -119,6 +121,8 @@ func (b *cliFlagBindings) toOverrides(fs *flag.FlagSet) config.Overrides {
 			ov.NoCache = &b.noCache
 		case "agent-madness":
 			ov.AgentMadness = &b.agentMadness
+		case "allow-web-edit":
+			ov.AllowWebEdit = &b.allowWebEdit
 		case "port":
 			ov.DreamPort = &b.port
 		case "scheduler":
@@ -376,6 +380,7 @@ func runDreamCmd(args []string) error {
 		SchedulerOn:  cfg.Dream.Scheduler,
 		EnableAuth:   enableAuth,
 		AgentMadness: cfg.AgentMadness,
+		AllowWebEdit: cfg.AllowWebEdit,
 		Runner:       rt.eng,
 		Syncer:       gitSyncer,
 		Maintenance:  maintSvc,
