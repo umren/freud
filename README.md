@@ -123,8 +123,8 @@ tasks:
 
 ## 🗺️ Roadmap
 
-- **Built-in code editor in the Web UI** — a simple editor for flows and includes, right in the browser: open a workflow YAML or a shared include file, edit it, validate, and save without leaving the Dream UI or touching the filesystem by hand.
-- **Kubernetes workers** — distributed execution on Kubernetes: Freud tasks run as Jobs/Pods in the cluster instead of on a single Docker host, while the control plane stays the same single binary with the same YAML.
+- [x] **Built-in code editor in the Web UI** *(implemented via `allow_web_edit` / `--allow-web-edit`)* — simple editor for creating, editing, validating, and deleting flows and includes right in the Dream UI with optimistic SHA-256 concurrency checks and automatic blocking when Git Sync is active.
+- [ ] **Kubernetes workers** — distributed execution on Kubernetes: Freud tasks run as Jobs/Pods in the cluster instead of on a single Docker host, while the control plane stays the same single binary with the same YAML.
 
 ## 📄 License
 
