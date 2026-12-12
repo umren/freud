@@ -126,6 +126,9 @@ tasks:
 - [x] **Built-in code editor in the Web UI** *(implemented via `allow_web_edit` / `--allow-web-edit`)* — simple editor for creating, editing, validating, and deleting flows and includes right in the Dream UI with optimistic SHA-256 concurrency checks and automatic blocking when Git Sync is active.
 - [ ] **Kubernetes workers** — distributed execution on Kubernetes: Freud tasks run as Jobs/Pods in the cluster instead of on a single Docker host, while the control plane stays the same single binary with the same YAML.
 - [ ] **Per-flow cron timezones** — an optional `timezone:` (IANA name, e.g. `America/Los_Angeles`) next to a flow's `cron:`, so each flow's schedule runs in its own timezone instead of the Freud process's local time, with correct daylight-saving handling.
+- [ ] **Multiple cron triggers per flow** — allow more than one schedule per flow (for example, the same flow at `5 5 * * *` and `5 9 * * *`), instead of duplicating the flow YAML for each schedule.
+- [ ] **Typed flow inputs** — declared inputs with types, defaults and a `required` flag, shown as a form in the UI and validated before a run, instead of passing every parameter as a per-run env variable.
+- [ ] **Output files by glob** — an `outputFiles`-style declaration with patterns such as `*.pdf`, so files a task produces under a dynamic name are collected as downloadable artifacts of the run in the UI.
 
 ## 📄 License
 
