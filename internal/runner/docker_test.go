@@ -6,7 +6,10 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"freud/internal/workflow"
 )
@@ -309,5 +312,70 @@ func TestLiveBufferThrottlesAndFlushesFinalSnapshot(t *testing.T) {
 	}
 	if len(lb.String()) != 500 || snapshots[len(snapshots)-1] != lb.String() {
 		t.Fatalf("expected final snapshot to match complete buffer (len=%d)", len(lb.String()))
+	}
+}
+
+func TestLockImageKeyAllowsDistinctParallelAndCleansUp(t *testing.T) {
+	r := &DockerRunner{}
+	entered := make(chan struct{}, 2)
+	release := make(chan struct{})
+
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		unlock := r.lockImageKey("base:python:3.12")
+		defer unlock()
+		entered <- struct{}{}
+		<-release
+	}()
+	go func() {
+		defer wg.Done()
+		unlock := r.lockImageKey("base:node:20")
+		defer unlock()
+		entered <- struct{}{}
+		<-release
+	}()
+
+	for i := 0; i < 2; i++ {
+		select {
+		case <-entered:
+		case <-time.After(time.Second):
+			t.Fatal("distinct image keys blocked each other")
+		}
+	}
+	close(release)
+	wg.Wait()
+
+	// Same key must serialize.
+	var active atomic.Int32
+	var maxActive atomic.Int32
+	wg.Add(2)
+	for i := 0; i < 2; i++ {
+		go func() {
+			defer wg.Done()
+			unlock := r.lockImageKey("cache:same")
+			defer unlock()
+			cur := active.Add(1)
+			for {
+				prev := maxActive.Load()
+				if cur <= prev || maxActive.CompareAndSwap(prev, cur) {
+					break
+				}
+			}
+			time.Sleep(15 * time.Millisecond)
+			active.Add(-1)
+		}()
+	}
+	wg.Wait()
+
+	if maxActive.Load() != 1 {
+		t.Fatalf("expected serialized access on same key, maxActive=%d", maxActive.Load())
+	}
+	r.imageLocksMu.Lock()
+	remaining := len(r.imageLocks)
+	r.imageLocksMu.Unlock()
+	if remaining != 0 {
+		t.Fatalf("expected imageLocks cleaned up after release, got %d", remaining)
 	}
 }

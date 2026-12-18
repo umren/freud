@@ -115,14 +115,45 @@ func resolveRuntimeSpec(task workflow.Task) (RuntimeSpec, error) {
 	}
 }
 
+type refLock struct {
+	mu   sync.Mutex
+	refs int
+}
+
 // DockerRunner executes workflow tasks inside ephemeral Docker containers.
 type DockerRunner struct {
-	cli         *client.Client
-	noCache     bool
-	includesDir string
-	imageMu     sync.Mutex
-	out         io.Writer
-	errOut      io.Writer
+	cli          *client.Client
+	noCache      bool
+	includesDir  string
+	imageLocksMu sync.Mutex
+	imageLocks   map[string]*refLock
+	out          io.Writer
+	errOut       io.Writer
+}
+
+func (r *DockerRunner) lockImageKey(key string) func() {
+	r.imageLocksMu.Lock()
+	if r.imageLocks == nil {
+		r.imageLocks = make(map[string]*refLock)
+	}
+	entry, ok := r.imageLocks[key]
+	if !ok {
+		entry = &refLock{}
+		r.imageLocks[key] = entry
+	}
+	entry.refs++
+	r.imageLocksMu.Unlock()
+
+	entry.mu.Lock()
+	return func() {
+		entry.mu.Unlock()
+		r.imageLocksMu.Lock()
+		entry.refs--
+		if entry.refs == 0 {
+			delete(r.imageLocks, key)
+		}
+		r.imageLocksMu.Unlock()
+	}
 }
 
 // NewDockerRunner initializes a Docker SDK client using environment settings and API negotiation.
@@ -340,16 +371,18 @@ func (r *DockerRunner) RunTaskStream(ctx context.Context, runID, hostWorkspace s
 }
 
 func (r *DockerRunner) prepareRunImage(ctx context.Context, baseImage string, task workflow.Task, logOut io.Writer) (string, error) {
-	r.imageMu.Lock()
-	defer r.imageMu.Unlock()
-
+	unlockBase := r.lockImageKey("base:" + baseImage)
 	baseInfo, err := r.ensureImage(ctx, baseImage, logOut)
+	unlockBase()
 	if err != nil {
 		return "", err
 	}
 	if len(task.Dependencies) == 0 {
 		return baseImage, nil
 	}
+	cacheTag := computeCacheTag(baseInfo.ID, task.Runtime, task.Dependencies)
+	unlockCache := r.lockImageKey("cache:" + cacheTag)
+	defer unlockCache()
 	return r.ensureDependencyImage(ctx, baseImage, baseInfo.ID, task, logOut)
 }
 

@@ -24,6 +24,7 @@ import (
 
 	"freud/internal/config"
 	"freud/internal/db"
+	"freud/internal/service"
 	"freud/internal/workflow"
 )
 
@@ -474,14 +475,14 @@ func applyFlowFiles(dstDir string, staged map[string][]byte, prune bool) (added,
 		prev, readErr := os.ReadFile(dstPath)
 		switch {
 		case os.IsNotExist(readErr):
-			if err := writeAtomic(dstPath, data); err != nil {
+			if err := service.WriteFileAtomic(dstPath, data); err != nil {
 				return nil, nil, nil, err
 			}
 			added = append(added, name)
 		case readErr != nil:
 			return nil, nil, nil, readErr
 		case !bytes.Equal(prev, data):
-			if err := writeAtomic(dstPath, data); err != nil {
+			if err := service.WriteFileAtomic(dstPath, data); err != nil {
 				return nil, nil, nil, err
 			}
 			updated = append(updated, name)
@@ -557,14 +558,14 @@ func (s *Syncer) syncIncludes() (added, updated, removed int, err error) {
 		prev, readErr := os.ReadFile(dstPath)
 		switch {
 		case os.IsNotExist(readErr):
-			if err := writeAtomic(dstPath, data); err != nil {
+			if err := service.WriteFileAtomic(dstPath, data); err != nil {
 				return err
 			}
 			added++
 		case readErr != nil:
 			return readErr
 		case !bytes.Equal(prev, data):
-			if err := writeAtomic(dstPath, data); err != nil {
+			if err := service.WriteFileAtomic(dstPath, data); err != nil {
 				return err
 			}
 			updated++
@@ -593,24 +594,6 @@ func (s *Syncer) syncIncludes() (added, updated, removed int, err error) {
 		})
 	}
 	return added, updated, removed, nil
-}
-
-func writeAtomic(dst string, data []byte) error {
-	tmp, err := os.CreateTemp(filepath.Dir(dst), ".sync-*")
-	if err != nil {
-		return err
-	}
-	tmpPath := tmp.Name()
-	if _, err := tmp.Write(data); err != nil {
-		_ = tmp.Close()
-		_ = os.Remove(tmpPath)
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		_ = os.Remove(tmpPath)
-		return err
-	}
-	return os.Rename(tmpPath, dst)
 }
 
 func (s *Syncer) buildGitEnv() ([]string, func(), error) {

@@ -59,7 +59,11 @@ func (e *Engine) executeSubflowTask(
 
 	childStartCtx := ctx
 	if !task.ShouldWait() {
-		childStartCtx = context.WithoutCancel(ctx)
+		if sctx := e.shutdownContext(); sctx != nil {
+			childStartCtx = sctx
+		} else {
+			childStartCtx = context.WithoutCancel(ctx)
+		}
 	}
 
 	childRunID, childDone, err := e.startAsyncWithOptions(childStartCtx, childWF, childOpts)

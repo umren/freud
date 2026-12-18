@@ -79,7 +79,7 @@
   {{if .Tasks}}
     {{range .Tasks}}
     <section class="card" x-data="{ copied: false }"
-             x-show="logQuery === '' || '{{.SearchKey}}'.includes(logQuery.toLowerCase()) || ($refs.taskLog && $refs.taskLog.textContent.toLowerCase().includes(logQuery.toLowerCase()))">
+             data-search="{{.SearchKey}}" x-show="logQuery === '' || $el.dataset.search.includes(logQuery.toLowerCase()) || ($refs.taskLog && $refs.taskLog.textContent.toLowerCase().includes(logQuery.toLowerCase()))">
       <div class="card-head">
         <div class="toolbar">
           <strong class="mono">{{.TaskID}}</strong>
@@ -93,10 +93,10 @@
           {{if .Logs}}
           <button class="btn" @click="navigator.clipboard.writeText($refs.taskLog.textContent); copied = true; setTimeout(() => copied = false, 1500)" x-text="copied ? 'Copied!' : 'Copy log'"></button>
           {{end}}
-          <button class="btn" @click="collapsed['{{.TaskID}}'] = !collapsed['{{.TaskID}}']" x-text="collapsed['{{.TaskID}}'] ? 'Expand' : 'Collapse'"></button>
+          <button class="btn" data-task-id="{{.TaskID}}" @click="collapsed[$el.dataset.taskId] = !collapsed[$el.dataset.taskId]" x-text="collapsed[$el.dataset.taskId] ? 'Expand' : 'Collapse'"></button>
         </div>
       </div>
-      <div class="card-body" x-show="!collapsed['{{.TaskID}}']">
+      <div class="card-body" data-task-id="{{.TaskID}}" x-show="!collapsed[$el.dataset.taskId]">
         {{if .Outputs}}
         <div class="outputs-strip">
           <span class="muted" style="font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.04em">Outputs</span>

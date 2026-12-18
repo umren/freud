@@ -127,7 +127,7 @@
       </thead>
       <tbody>
         {{range .Flows}}
-        <tr x-show="q === '' || '{{.SearchKey}}'.includes(q.toLowerCase())"{{if .Paused}} style="opacity:0.78"{{end}}>
+        <tr data-search="{{.SearchKey}}" x-show="q === '' || $el.dataset.search.includes(q.toLowerCase())"{{if .Paused}} style="opacity:0.78"{{end}}>
           <td>
             {{if .ParseErr}}
               <span class="badge badge-failed">INVALID</span>
@@ -182,7 +182,7 @@
               <input type="hidden" name="return_to" value="flows">
               <button type="submit" class="btn btn-primary" style="padding:3px 9px;font-size:11px">▶ Run</button>
             </form>
-            <button type="button" class="btn" style="padding:3px 8px;font-size:11px" @click="paramFlow = '{{.FileName}}'; rows = [{k: '', v: ''}]" title="Run with parameters">⚙</button>
+            <button type="button" class="btn" style="padding:3px 8px;font-size:11px" data-file="{{.FileName}}" @click="paramFlow = $el.dataset.file; rows = [{k: '', v: ''}]" title="Run with parameters">⚙</button>
             {{end}}
             {{end}}
           </td>

@@ -643,3 +643,29 @@ func TestTaskRunOutputsPersistence(t *testing.T) {
 		t.Fatalf("unexpected outputs_json: %+v", recs[0].OutputsJSON)
 	}
 }
+
+func TestGetLatestRunByWorkflowDeterministicTieBreak(t *testing.T) {
+	store, err := Open(filepath.Join(t.TempDir(), "tie.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	ctx := context.Background()
+	for _, id := range []string{"run-b", "run-a", "run-c"} {
+		if err := store.CreateRun(ctx, id, "tie-flow"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := store.db.ExecContext(ctx, `UPDATE runs SET created_at = '2026-01-01T00:00:00Z' WHERE workflow_name = 'tie-flow'`); err != nil {
+		t.Fatal(err)
+	}
+
+	latest, err := store.GetLatestRunByWorkflow(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if latest["tie-flow"].ID != "run-c" {
+		t.Fatalf("expected deterministic tie-break run-c, got %q", latest["tie-flow"].ID)
+	}
+}

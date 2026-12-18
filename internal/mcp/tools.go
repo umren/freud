@@ -628,13 +628,7 @@ func (s *Server) authorizeScope(ctx context.Context, requiredScope string) (Acto
 }
 
 func (s *Server) writeBlockReason() string {
-	if !s.cfg.AgentMadness {
-		return "agent_madness is disabled in config"
-	}
-	if s.cfg.Syncer != nil && s.cfg.Syncer.Enabled() {
-		return "git sync is enabled; modify flows and includes in the upstream repository"
-	}
-	return ""
+	return service.WriteBlockReason(s.cfg.AgentMadness, s.cfg.Syncer != nil && s.cfg.Syncer.Enabled())
 }
 
 func (s *Server) authorizeAgentMadness(ctx context.Context) (Actor, error) {

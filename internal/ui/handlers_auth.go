@@ -165,7 +165,7 @@ func (s *Server) authMiddleware(next http.Handler) http.Handler {
 
 		u, err := s.store.GetSessionUser(r.Context(), cookie.Value)
 		if err != nil {
-			clearSessionCookie(w)
+			clearSessionCookie(w, r)
 			if isAPI {
 				writeAPIError(w, http.StatusUnauthorized, "authentication required")
 			} else {
@@ -188,24 +188,30 @@ func redirectOrHTMX(w http.ResponseWriter, r *http.Request, target string) {
 	http.Redirect(w, r, target, http.StatusSeeOther)
 }
 
-func setSessionCookie(w http.ResponseWriter, token string, expires time.Time) {
+func isHTTPSRequest(r *http.Request) bool {
+	return r != nil && (r.TLS != nil || strings.EqualFold(strings.TrimSpace(r.Header.Get("X-Forwarded-Proto")), "https"))
+}
+
+func setSessionCookie(w http.ResponseWriter, r *http.Request, token string, expires time.Time) {
 	http.SetCookie(w, &http.Cookie{
 		Name:     sessionCookieName,
 		Value:    token,
 		Path:     "/",
 		Expires:  expires,
 		HttpOnly: true,
+		Secure:   isHTTPSRequest(r),
 		SameSite: http.SameSiteLaxMode,
 	})
 }
 
-func clearSessionCookie(w http.ResponseWriter) {
+func clearSessionCookie(w http.ResponseWriter, r *http.Request) {
 	http.SetCookie(w, &http.Cookie{
 		Name:     sessionCookieName,
 		Value:    "",
 		Path:     "/",
 		MaxAge:   -1,
 		HttpOnly: true,
+		Secure:   isHTTPSRequest(r),
 		SameSite: http.SameSiteLaxMode,
 	})
 }
@@ -291,7 +297,7 @@ func (s *Server) handleSetupPost(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	setSessionCookie(w, tok, exp)
+	setSessionCookie(w, r, tok, exp)
 
 	_ = s.store.RecordAudit(r.Context(), username, "SETUP_ADMIN", username, "dream", "Initial administrator account created")
 	_ = s.store.RecordAudit(r.Context(), username, "LOGIN", "dream", "dream", "Signed in after setup")
@@ -358,7 +364,7 @@ func (s *Server) handleLoginPost(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	setSessionCookie(w, tok, exp)
+	setSessionCookie(w, r, tok, exp)
 	_ = s.store.RecordAudit(r.Context(), u.Username, "LOGIN", "dream", "dream", "Signed in to Dream UI")
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
@@ -370,7 +376,7 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 	if u := userFromRequest(r); u != nil {
 		_ = s.store.RecordAudit(r.Context(), u.Username, "LOGOUT", "dream", "dream", "Signed out of Dream UI")
 	}
-	clearSessionCookie(w)
+	clearSessionCookie(w, r)
 	http.Redirect(w, r, "/login", http.StatusSeeOther)
 }
 
@@ -606,6 +612,15 @@ func clientRateKey(r *http.Request, username string) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		host = r.RemoteAddr
+	}
+	if ip := net.ParseIP(strings.TrimSpace(host)); ip != nil && (ip.IsLoopback() || ip.IsPrivate()) {
+		if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
+			if first, _, _ := strings.Cut(xff, ","); net.ParseIP(strings.TrimSpace(first)) != nil {
+				host = strings.TrimSpace(first)
+			}
+		} else if xri := strings.TrimSpace(r.Header.Get("X-Real-IP")); net.ParseIP(xri) != nil {
+			host = xri
+		}
 	}
 	return host + ":" + strings.ToLower(strings.TrimSpace(username))
 }

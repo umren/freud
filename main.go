@@ -327,6 +327,7 @@ func runDreamCmd(args []string) error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	rt.eng.SetShutdownContext(ctx)
 
 	enableAuth := !cfg.Dream.NoAuth
 	if enableAuth {
@@ -469,6 +470,7 @@ func runTUICmd(args []string) error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	rt.eng.SetShutdownContext(ctx)
 
 	var bgWG sync.WaitGroup
 	if cfg.TUI.Scheduler {

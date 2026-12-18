@@ -75,7 +75,7 @@ func (s *Server) renderAPIPageWithState(w http.ResponseWriter, r *http.Request, 
 	baseURL := "http://localhost" + s.cfg.Addr
 	if strings.TrimSpace(r.Host) != "" {
 		scheme := "http"
-		if r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
+		if isHTTPSRequest(r) {
 			scheme = "https"
 		}
 		baseURL = fmt.Sprintf("%s://%s", scheme, r.Host)

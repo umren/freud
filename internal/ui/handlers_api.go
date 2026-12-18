@@ -64,6 +64,8 @@ func writeServiceError(w http.ResponseWriter, err error) {
 		writeAPIError(w, http.StatusNotFound, err.Error())
 	case errors.Is(err, service.ErrInvalidFlow), errors.Is(err, service.ErrInvalidStatus), errors.Is(err, service.ErrInvalidInclude):
 		writeAPIError(w, http.StatusBadRequest, err.Error())
+	case errors.Is(err, service.ErrConflict):
+		writeAPIError(w, http.StatusConflict, err.Error())
 	default:
 		writeAPIError(w, http.StatusInternalServerError, err.Error())
 	}
@@ -154,13 +156,7 @@ func (s *Server) requireAPIScope(w http.ResponseWriter, r *http.Request, require
 }
 
 func (s *Server) writeBlockReason() string {
-	if !s.cfg.AgentMadness {
-		return "agent_madness is disabled in config"
-	}
-	if s.cfg.Syncer != nil && s.cfg.Syncer.Enabled() {
-		return "git sync is enabled; modify flows and includes in the upstream repository"
-	}
-	return ""
+	return service.WriteBlockReason(s.cfg.AgentMadness, s.cfg.Syncer != nil && s.cfg.Syncer.Enabled())
 }
 
 func (s *Server) authorizeAgentMadnessWrite(w http.ResponseWriter, r *http.Request) bool {

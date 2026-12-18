@@ -96,7 +96,7 @@
     </thead>
     <tbody>
       {{range .Endpoints}}
-      <tr x-show="query === '' || '{{.SearchKey}}'.includes(query.toLowerCase())">
+      <tr data-search="{{.SearchKey}}" x-show="query === '' || $el.dataset.search.includes(query.toLowerCase())">
         <td><span class="badge badge-{{.MethodSlug}} mono">{{.Method}}</span></td>
         <td class="mono"><strong>{{.Path}}</strong></td>
         <td><span class="badge badge-{{.AccessSlug}}">{{.Access}}</span></td>

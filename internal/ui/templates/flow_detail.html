@@ -87,7 +87,7 @@
       <div class="toolbar">
         {{if .CanWebEdit}}
         <button type="button" class="btn" x-show="!editing" @click="editing = true">Edit YAML</button>
-        <form method="POST" action="/flows/{{.Flow.FileName}}/delete" style="margin:0" onsubmit="return confirm('Delete workflow {{.Flow.FileName}}?')">
+        <form method="POST" action="/flows/{{.Flow.FileName}}/delete" style="margin:0" data-confirm-name="{{.Flow.FileName}}" onsubmit="return confirm('Delete workflow ' + this.dataset.confirmName + '?')">
           <button type="submit" class="btn btn-danger">Delete</button>
         </form>
         {{end}}

@@ -57,7 +57,7 @@
         {{range .Files}}
         <a href="/includes?file={{.RelPath}}"
            class="file-item {{if eq $.SelectedRel .RelPath}}active{{end}}"
-           x-show="q === '' || '{{.SearchKey}}'.includes(q.toLowerCase())">
+           data-search="{{.SearchKey}}" x-show="q === '' || $el.dataset.search.includes(q.toLowerCase())">
           <span class="mono" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{.RelPath}}</span>
           <span class="muted mono" style="font-size:11px;flex-shrink:0">{{.SizeFormatted}}</span>
         </a>
@@ -79,7 +79,7 @@
         <div class="toolbar">
           {{if .CanWebEdit}}
           <button type="button" class="btn" x-show="!editing" @click="editing = true">Edit File</button>
-          <form method="POST" action="/includes/delete" style="margin:0" onsubmit="return confirm('Delete include file {{.SelectedRel}}?')">
+          <form method="POST" action="/includes/delete" style="margin:0" data-confirm-name="{{.SelectedRel}}" onsubmit="return confirm('Delete include file ' + this.dataset.confirmName + '?')">
             <input type="hidden" name="path" value="{{.SelectedRel}}">
             <button type="submit" class="btn btn-danger">Delete</button>
           </form>

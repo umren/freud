@@ -55,6 +55,7 @@ type Engine struct {
 	baseEnv        map[string]string
 	out            io.Writer
 	errOut         io.Writer
+	shutdownCtx    context.Context
 	wg             sync.WaitGroup
 
 	outMu      sync.Mutex
@@ -210,6 +211,20 @@ func (e *Engine) EnvKeys() []string {
 // SetFlowsDir sets the directory used to resolve subflows referenced by `flow: <name>`.
 func (e *Engine) SetFlowsDir(dir string) {
 	e.flowsDir = dir
+}
+
+// SetShutdownContext configures a process-level context that cancels fire-and-forget (`wait: false`) subflows during shutdown.
+func (e *Engine) SetShutdownContext(ctx context.Context) {
+	e.runsMu.Lock()
+	e.shutdownCtx = ctx
+	e.runsMu.Unlock()
+}
+
+func (e *Engine) shutdownContext() context.Context {
+	e.runsMu.Lock()
+	ctx := e.shutdownCtx
+	e.runsMu.Unlock()
+	return ctx
 }
 
 // Wait blocks until any fire-and-forget subflows (`wait: false`) complete.

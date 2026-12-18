@@ -823,6 +823,7 @@ func (s *Store) GetLatestRunByWorkflow(ctx context.Context) (map[string]RunRecor
 			FROM runs
 			GROUP BY workflow_name
 		) latest ON r.workflow_name = latest.workflow_name AND r.created_at = latest.max_created
+		ORDER BY r.created_at ASC, r.id ASC
 	`)
 	if err != nil {
 		return nil, err

@@ -86,7 +86,19 @@ func validateFlatFlowFileName(fileName string) (string, error) {
 	return trimmed, nil
 }
 
-func writeFileAtomic(dst string, data []byte) error {
+// WriteBlockReason explains why remote/agent writes are currently blocked, or returns "" when allowed.
+func WriteBlockReason(agentMadness, syncEnabled bool) string {
+	if !agentMadness {
+		return "agent_madness is disabled in config"
+	}
+	if syncEnabled {
+		return "git sync is enabled; modify flows and includes in the upstream repository"
+	}
+	return ""
+}
+
+// WriteFileAtomic ensures parent directories exist and atomically replaces dst via a sibling temp file.
+func WriteFileAtomic(dst string, data []byte) error {
 	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
 		return err
 	}
@@ -136,7 +148,7 @@ func SaveFlowWithMode(flowsDir, fileName, rawYAML string, mode WriteMode, expect
 		return false, "", nil, err
 	}
 
-	if err := writeFileAtomic(target, []byte(normalized)); err != nil {
+	if err := WriteFileAtomic(target, []byte(normalized)); err != nil {
 		return false, "", nil, err
 	}
 	return created, cleanName, wf, nil
@@ -268,7 +280,7 @@ func SaveIncludeWithMode(includesDir, relPath, content string, mode WriteMode, e
 		return false, "", 0, err
 	}
 
-	if err := writeFileAtomic(target, []byte(normalized)); err != nil {
+	if err := WriteFileAtomic(target, []byte(normalized)); err != nil {
 		return false, "", 0, err
 	}
 	return created, cleanPath, int64(len(normalized)), nil
