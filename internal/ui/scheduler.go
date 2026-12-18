@@ -106,7 +106,7 @@ func (s *Scheduler) tick(ctx context.Context, now time.Time) {
 	if err != nil {
 		errOut := s.stderr()
 		ec := term.ColorEnabledWriter(errOut)
-		fmt.Fprintf(errOut, "%s Failed to scan %q: %v\n", term.Tag(ec, "scheduler"), s.flowsDir, err)
+		_, _ = fmt.Fprintf(errOut, "%s Failed to scan %q: %v\n", term.Tag(ec, "scheduler"), s.flowsDir, err)
 		return
 	}
 
@@ -116,7 +116,7 @@ func (s *Scheduler) tick(ctx context.Context, now time.Time) {
 		if pfErr != nil {
 			errOut := s.stderr()
 			ec := term.ColorEnabledWriter(errOut)
-			fmt.Fprintf(errOut, "%s Failed to check paused flows (skipping tick): %v\n", term.Tag(ec, "scheduler"), pfErr)
+			_, _ = fmt.Fprintf(errOut, "%s Failed to check paused flows (skipping tick): %v\n", term.Tag(ec, "scheduler"), pfErr)
 			return
 		}
 		pausedFlows = pf
@@ -143,7 +143,7 @@ func (s *Scheduler) tick(ctx context.Context, now time.Time) {
 			s.mu.Unlock()
 			out := s.stdout()
 			c := term.ColorEnabledWriter(out)
-			fmt.Fprintf(out, "%s Skipping flow %s (%s): previous execution is still %s\n",
+			_, _ = fmt.Fprintf(out, "%s Skipping flow %s (%s): previous execution is still %s\n",
 				term.Tag(c, "scheduler"),
 				term.Key(c, fmt.Sprintf("%q", entry.Workflow.Name)),
 				entry.FileName,
@@ -173,7 +173,7 @@ func (s *Scheduler) tick(ctx context.Context, now time.Time) {
 			if wf.Timezone != "" {
 				cronLabel += " " + wf.Timezone
 			}
-			fmt.Fprintf(out, "%s Triggering scheduled flow %s %s\n",
+			_, _ = fmt.Fprintf(out, "%s Triggering scheduled flow %s %s\n",
 				term.Tag(c, "scheduler"),
 				term.Key(c, fmt.Sprintf("%q", wf.Name)),
 				term.Muted(c, fmt.Sprintf("(cron=%q)", cronLabel)),
@@ -182,7 +182,7 @@ func (s *Scheduler) tick(ctx context.Context, now time.Time) {
 			if _, runErr := s.runner.Run(runCtx, wf); runErr != nil {
 				errOut := s.stderr()
 				ec := term.ColorEnabledWriter(errOut)
-				fmt.Fprintf(errOut, "%s Flow %q %s: %v\n",
+				_, _ = fmt.Fprintf(errOut, "%s Flow %q %s: %v\n",
 					term.Tag(ec, "scheduler"), wf.Name, term.Status(ec, "FAILED"), runErr)
 			}
 		}()

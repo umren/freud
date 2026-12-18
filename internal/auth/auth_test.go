@@ -79,7 +79,7 @@ func TestLoginLimiterAndEnsureAdminFromEnv(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Open db: %v", err)
 	}
-	defer store.Close()
+	defer func() { _ = store.Close() }()
 
 	created, err := EnsureAdminFromEnv(context.Background(), store, "admin1234")
 	if err != nil || !created {

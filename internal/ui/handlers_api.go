@@ -73,7 +73,7 @@ func writeServiceError(w http.ResponseWriter, err error) {
 }
 
 func decodeJSONBody(r *http.Request, dst any) error {
-	defer r.Body.Close()
+	defer func() { _ = r.Body.Close() }()
 	body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
 	if err != nil {
 		return err
@@ -690,7 +690,7 @@ func (s *Server) handleSyncWebhook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	defer r.Body.Close()
+	defer func() { _ = r.Body.Close() }()
 	body, err := io.ReadAll(io.LimitReader(r.Body, 2<<20))
 	if err != nil {
 		writeAPIError(w, http.StatusBadRequest, "failed to read request body")

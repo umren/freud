@@ -435,7 +435,7 @@ func validateStagedFlows(staged map[string][]byte) error {
 	if err != nil {
 		return err
 	}
-	defer os.RemoveAll(tmpDir)
+	defer func() { _ = os.RemoveAll(tmpDir) }()
 
 	for name, data := range staged {
 		if err := os.WriteFile(filepath.Join(tmpDir, name), data, 0o644); err != nil {

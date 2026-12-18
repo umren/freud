@@ -255,7 +255,7 @@ func TestMCPIncludesSpecEnvContextAndTail(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer store.Close()
+	defer func() { _ = store.Close() }()
 
 	// Populate multi-line task logs to test tail_lines truncation.
 	ctx := context.Background()
@@ -377,7 +377,7 @@ func TestMCPAgentMadnessAndTokenScopes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer store.Close()
+	defer func() { _ = store.Close() }()
 
 	runner := &mockMCPRunner{store: store}
 	adminWriteCtx := WithAuth(context.Background(), "alice", "token=ci-write", true, auth.TokenScopeWrite, true)

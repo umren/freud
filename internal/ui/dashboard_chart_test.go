@@ -91,7 +91,7 @@ func TestBuildExecutionChartAndDashboardHandlers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer store.Close()
+	defer func() { _ = store.Close() }()
 
 	ctx := context.Background()
 	now := time.Now().UTC()
@@ -117,10 +117,12 @@ func TestBuildExecutionChartAndDashboardHandlers(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := rawDB.Exec(`UPDATE runs SET created_at = ? WHERE id = ?`, oldTS, "run-old-10d"); err != nil {
-		rawDB.Close()
+		_ = rawDB.Close()
 		t.Fatal(err)
 	}
-	rawDB.Close()
+	if err := rawDB.Close(); err != nil {
+		t.Fatal(err)
+	}
 
 	// Verify pure chart builder aggregates accurately across time buckets.
 	points, err := store.ListRunStatusPointsInRange(ctx, now.Add(-24*time.Hour), now.Add(time.Hour))

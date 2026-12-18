@@ -472,7 +472,7 @@ func niceChartMax(maxCount int) int {
 	perStep := float64(maxCount) / 4.0
 	pow := math.Pow(10, math.Floor(math.Log10(perStep)))
 	frac := perStep / pow
-	niceStep := 1.0
+	var niceStep float64
 	switch {
 	case frac <= 1:
 		niceStep = 1

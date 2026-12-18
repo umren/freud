@@ -439,7 +439,8 @@ func (s *Server) toolRunFlow(ctx context.Context, raw json.RawMessage) (any, err
 
 	timedOut := false
 	select {
-	case <-completed:
+	case runErr := <-completed:
+		_ = runErr // final run status and task logs are loaded from the store below
 	case <-timer.C:
 		timedOut = true
 	case <-ctx.Done():

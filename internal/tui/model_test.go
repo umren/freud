@@ -55,7 +55,7 @@ func TestTUIViewsFlowsFullCodeRunAndKill(t *testing.T) {
 	if err != nil {
 		t.Fatalf("open db: %v", err)
 	}
-	defer store.Close()
+	defer func() { _ = store.Close() }()
 
 	if err := store.CreateRun(context.Background(), "run-existing-1", "demo-flow"); err != nil {
 		t.Fatalf("CreateRun: %v", err)
@@ -177,7 +177,7 @@ func TestTUIDashboardExecutionsFilterMultiTaskAndSubflows(t *testing.T) {
 	if err != nil {
 		t.Fatalf("open db: %v", err)
 	}
-	defer store.Close()
+	defer func() { _ = store.Close() }()
 
 	ctx := context.Background()
 	if err := store.CreateRunWithDefinition(ctx, "parent-run", "pipeline", ""); err != nil {

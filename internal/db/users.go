@@ -112,7 +112,7 @@ func (s *Store) ListUsers(ctx context.Context) ([]UserRecord, error) {
 	if err != nil {
 		return nil, fmt.Errorf("list users: %w", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var users []UserRecord
 	for rows.Next() {
@@ -295,7 +295,7 @@ func (s *Store) ListAuditLogsPage(ctx context.Context, q AuditQuery) ([]AuditLog
 	if err != nil {
 		return nil, 0, fmt.Errorf("list audit logs: %w", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var logs []AuditLogRecord
 	for rows.Next() {
@@ -358,7 +358,7 @@ func (s *Store) ListAPITokens(ctx context.Context, username string) ([]APITokenR
 	if err != nil {
 		return nil, fmt.Errorf("list api tokens: %w", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var tokens []APITokenRecord
 	for rows.Next() {

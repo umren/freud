@@ -175,13 +175,13 @@ func (e *Engine) stderrUnlocked() io.Writer {
 func (e *Engine) logOut(format string, args ...any) {
 	e.outMu.Lock()
 	defer e.outMu.Unlock()
-	fmt.Fprintf(e.stdoutUnlocked(), format, args...)
+	_, _ = fmt.Fprintf(e.stdoutUnlocked(), format, args...)
 }
 
 func (e *Engine) logErr(format string, args ...any) {
 	e.outMu.Lock()
 	defer e.outMu.Unlock()
-	fmt.Fprintf(e.stderrUnlocked(), format, args...)
+	_, _ = fmt.Fprintf(e.stderrUnlocked(), format, args...)
 }
 
 func (e *Engine) outColor() bool {

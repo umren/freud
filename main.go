@@ -566,7 +566,7 @@ func runMCPWithIO(args []string, in io.Reader, out io.Writer) error {
 		AgentMadness: cfg.AgentMadness,
 		RunCtx:       ctx,
 		OnLog: func(format string, args ...any) {
-			fmt.Fprintf(os.Stderr, "[mcp] "+format+"\n", args...)
+			_, _ = fmt.Fprintf(os.Stderr, "[mcp] "+format+"\n", args...)
 		},
 	})
 
@@ -588,7 +588,7 @@ func runCacheCmd(args []string) error {
 	if err != nil {
 		return err
 	}
-	defer dockerRunner.Close()
+	defer func() { _ = dockerRunner.Close() }()
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -606,7 +606,7 @@ func runCacheCmd(args []string) error {
 		}
 
 		tw := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n",
+		_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n",
 			term.Bold(c, "TAG"),
 			term.Bold(c, "RUNTIME"),
 			term.Bold(c, "BASE IMAGE"),
@@ -615,7 +615,7 @@ func runCacheCmd(args []string) error {
 			term.Bold(c, "CREATED"),
 		)
 		for _, img := range images {
-			fmt.Fprintf(
+			_, _ = fmt.Fprintf(
 				tw,
 				"%s\t%s\t%s\t%s\t%s\t%s\n",
 				term.Key(c, img.Tag),

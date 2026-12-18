@@ -115,7 +115,7 @@ func TestSchedulerSkipsPausedFlows(t *testing.T) {
 	if err != nil {
 		t.Fatalf("open db: %v", err)
 	}
-	defer store.Close()
+	defer func() { _ = store.Close() }()
 
 	if err := store.SetFlowPaused(context.Background(), "a.yaml", true); err != nil {
 		t.Fatalf("SetFlowPaused a.yaml: %v", err)

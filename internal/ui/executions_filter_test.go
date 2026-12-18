@@ -56,7 +56,7 @@ func TestExecutionsUIAndAPIDateFilter(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer store.Close()
+	defer func() { _ = store.Close() }()
 
 	ctx := context.Background()
 	if err := store.CreateRun(ctx, "run-day1", "flow-one"); err != nil {

@@ -37,7 +37,7 @@ tasks:
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer store.Close()
+	defer func() { _ = store.Close() }()
 
 	ctx := context.Background()
 	if err := store.CreateRunFull(ctx, "run-p1", "sample-flow", "", "", "", "alice"); err != nil {

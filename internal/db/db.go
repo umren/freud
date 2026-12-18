@@ -483,7 +483,7 @@ func (s *Store) ensureColumn(table, column, colType string) error {
 	if err != nil {
 		return fmt.Errorf("inspect table %q: %w", table, err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	for rows.Next() {
 		var cid int
@@ -702,7 +702,7 @@ func (s *Store) ListRunStatusPointsInRange(ctx context.Context, from, to time.Ti
 	if err != nil {
 		return nil, fmt.Errorf("query run status points: %w", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var points []RunStatusPoint
 	for rows.Next() {
@@ -904,7 +904,7 @@ func (s *Store) queryRuns(ctx context.Context, query string, args ...any) ([]Run
 	if err != nil {
 		return nil, fmt.Errorf("query runs: %w", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var records []RunRecord
 	for rows.Next() {
@@ -940,7 +940,7 @@ func (s *Store) ListTaskRuns(ctx context.Context, runID string) ([]TaskRunRecord
 	if err != nil {
 		return nil, fmt.Errorf("list task runs for %q: %w", runID, err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var records []TaskRunRecord
 	for rows.Next() {

@@ -62,7 +62,7 @@ tasks:
 	if err != nil {
 		t.Fatalf("open db: %v", err)
 	}
-	defer store.Close()
+	defer func() { _ = store.Close() }()
 
 	ctx := context.Background()
 	defJSON := `{"name":"demo-flow","cron":"*/15 * * * *","tasks":[{"id":"step1","runtime":"python"},{"id":"step2","runtime":"js","depends_on":["step1"]}]}`
@@ -198,7 +198,7 @@ func TestUIRunFlowNowAndRedirect(t *testing.T) {
 	if err != nil {
 		t.Fatalf("open db: %v", err)
 	}
-	defer store.Close()
+	defer func() { _ = store.Close() }()
 
 	srv, err := NewServer(store, Config{
 		FlowsDir: flowsDir,
@@ -270,7 +270,7 @@ func TestUIKillExecution(t *testing.T) {
 	if err != nil {
 		t.Fatalf("open db: %v", err)
 	}
-	defer store.Close()
+	defer func() { _ = store.Close() }()
 
 	if err := store.CreateRun(context.Background(), "run-live-1", "kill-demo"); err != nil {
 		t.Fatalf("CreateRun: %v", err)
@@ -338,7 +338,7 @@ func TestUIAuthSetupLoginUsersAndAudit(t *testing.T) {
 	if err != nil {
 		t.Fatalf("db.Open: %v", err)
 	}
-	defer store.Close()
+	defer func() { _ = store.Close() }()
 
 	kr := &mockKillRunner{store: store}
 	srv, err := NewServer(store, Config{
@@ -524,7 +524,7 @@ tasks:
 	if err != nil {
 		t.Fatalf("db.Open: %v", err)
 	}
-	defer store.Close()
+	defer func() { _ = store.Close() }()
 
 	kr := &mockKillRunner{store: store}
 	srv, err := NewServer(store, Config{
@@ -810,7 +810,7 @@ func TestUIAndWebhookGitSync(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer store.Close()
+	defer func() { _ = store.Close() }()
 
 	cfg := config.Default()
 	cfg.FlowsDir = flowsDir
@@ -911,7 +911,7 @@ func TestUIMaintenancePageAndAPI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer store.Close()
+	defer func() { _ = store.Close() }()
 
 	ctx := context.Background()
 	adminHash, _ := auth.HashPassword("adminpass12")
@@ -1046,7 +1046,7 @@ func TestAgentContextIncludesAndSpecAPI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer store.Close()
+	defer func() { _ = store.Close() }()
 
 	eng := engine.New(store, nil, filepath.Join(tmp, "ws"))
 	eng.SetEnv(map[string]string{
@@ -1140,7 +1140,7 @@ func TestAgentMadnessAndTokenScopesAPI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer store.Close()
+	defer func() { _ = store.Close() }()
 
 	hash, err := auth.HashPassword("secret123")
 	if err != nil {
@@ -1507,7 +1507,7 @@ func TestAllowWebEditUI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer store.Close()
+	defer func() { _ = store.Close() }()
 
 	adminHash, _ := auth.HashPassword("secret123")
 	memberHash, _ := auth.HashPassword("secret123")

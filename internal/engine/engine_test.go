@@ -58,7 +58,7 @@ func TestEngineRunSuccess(t *testing.T) {
 	if err != nil {
 		t.Fatalf("open db: %v", err)
 	}
-	defer store.Close()
+	defer func() { _ = store.Close() }()
 
 	mr := &mockRunner{}
 	eng := New(store, mr, filepath.Join(tmpDir, "workspaces"))
@@ -95,7 +95,7 @@ func TestEngineRunStopsOnFailure(t *testing.T) {
 	if err != nil {
 		t.Fatalf("open db: %v", err)
 	}
-	defer store.Close()
+	defer func() { _ = store.Close() }()
 
 	mr := &mockRunner{failTask: "t1", exitCode: 2}
 	eng := New(store, mr, filepath.Join(tmpDir, "workspaces"))
@@ -140,7 +140,7 @@ func TestEngineInjectsBaseEnv(t *testing.T) {
 	if err != nil {
 		t.Fatalf("open db: %v", err)
 	}
-	defer store.Close()
+	defer func() { _ = store.Close() }()
 
 	mr := &mockRunner{}
 	eng := New(store, mr, filepath.Join(tmpDir, "workspaces"))
@@ -191,7 +191,7 @@ func TestEngineMergesIncludesAndBaseDir(t *testing.T) {
 	if err != nil {
 		t.Fatalf("open db: %v", err)
 	}
-	defer store.Close()
+	defer func() { _ = store.Close() }()
 
 	mr := &mockRunner{}
 	eng := New(store, mr, filepath.Join(tmpDir, "workspaces"))
@@ -250,7 +250,7 @@ func TestEngineStartAsyncAndLiveLogs(t *testing.T) {
 	if err != nil {
 		t.Fatalf("open db: %v", err)
 	}
-	defer store.Close()
+	defer func() { _ = store.Close() }()
 
 	sr := &streamingMockRunner{
 		startedCh: make(chan struct{}),
@@ -336,7 +336,7 @@ tasks:
 	if err != nil {
 		t.Fatalf("open db: %v", err)
 	}
-	defer store.Close()
+	defer func() { _ = store.Close() }()
 
 	mr := &mockRunner{}
 	eng := New(store, mr, filepath.Join(tmpDir, "workspaces"))
@@ -405,7 +405,7 @@ func TestEngineKillActiveRun(t *testing.T) {
 	if err != nil {
 		t.Fatalf("open db: %v", err)
 	}
-	defer store.Close()
+	defer func() { _ = store.Close() }()
 
 	br := &blockingKillRunner{startedCh: make(chan struct{})}
 	eng := New(store, br, filepath.Join(tmpDir, "workspaces"))
@@ -504,7 +504,7 @@ func TestEngineSubflowWaitFalseFailedChildAndDepthLimit(t *testing.T) {
 	if err != nil {
 		t.Fatalf("open db: %v", err)
 	}
-	defer store.Close()
+	defer func() { _ = store.Close() }()
 
 	mr := &mockRunner{failTask: "boom", exitCode: 2}
 	eng := New(store, mr, filepath.Join(tmpDir, "workspaces"))
@@ -572,7 +572,7 @@ tasks:
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer store.Close()
+	defer func() { _ = store.Close() }()
 
 	mr := &mockRunner{}
 	eng := New(store, mr, filepath.Join(tmpDir, "workspaces"))
@@ -699,7 +699,7 @@ func TestEngineParallelDAGAndConcurrency(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer store.Close()
+	defer func() { _ = store.Close() }()
 
 	// 1. Unlimited concurrency proves b1 & b2 execute simultaneously.
 	mr := &advancedMockRunner{
@@ -753,7 +753,7 @@ func TestEngineTaskTimeoutAndRetries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer store.Close()
+	defer func() { _ = store.Close() }()
 
 	// 1. Flaky task fails twice then succeeds on 3rd attempt.
 	mr := &advancedMockRunner{failUntil: map[string]int{"flaky": 2}}
@@ -807,7 +807,7 @@ func TestEngineWhenAndIfConditionalBranching(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer store.Close()
+	defer func() { _ = store.Close() }()
 
 	// 1. Success workflow: false `if:` skips task + downstream on_success, `when: always` still runs, `when: on_failure` is skipped.
 	mr := &advancedMockRunner{}
@@ -916,7 +916,7 @@ func TestEngineTaskOutputsEndToEndAndRetryValidation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer store.Close()
+	defer func() { _ = store.Close() }()
 
 	writeOutputsFn := func(rowCount int, writeFiles bool, staleRetryTest bool) func(int, string, workflow.Task) (*runner.Result, error) {
 		return func(attempt int, hostWS string, task workflow.Task) (*runner.Result, error) {

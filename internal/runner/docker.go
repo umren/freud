@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/containerd/errdefs"
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/image"
 	"github.com/docker/docker/api/types/mount"
@@ -391,13 +392,13 @@ func (r *DockerRunner) ensureImage(ctx context.Context, imageName string, logOut
 	if err == nil {
 		return info, nil
 	}
-	if !client.IsErrNotFound(err) {
+	if !errdefs.IsNotFound(err) {
 		return image.InspectResponse{}, fmt.Errorf("inspect image %q: %w", imageName, err)
 	}
 
 	out := r.stdout()
 	c := term.ColorEnabledWriter(out)
-	fmt.Fprintf(out, "%s Image %s not found locally, pulling...\n", term.Tag(c, "runner"), term.Key(c, imageName))
+	_, _ = fmt.Fprintf(out, "%s Image %s not found locally, pulling...\n", term.Tag(c, "runner"), term.Key(c, imageName))
 	if logOut != nil {
 		_, _ = fmt.Fprintf(logOut, "[runner] Image %s not found locally, pulling...\n", imageName)
 	}
@@ -405,7 +406,7 @@ func (r *DockerRunner) ensureImage(ctx context.Context, imageName string, logOut
 	if err != nil {
 		return image.InspectResponse{}, fmt.Errorf("pull image %q: %w", imageName, err)
 	}
-	defer pullStream.Close()
+	defer func() { _ = pullStream.Close() }()
 
 	if err := displayDockerStream(pullStream, out); err != nil {
 		return image.InspectResponse{}, fmt.Errorf("stream pull progress for %q: %w", imageName, err)
@@ -453,7 +454,7 @@ func (r *DockerRunner) streamContainerLogs(ctx context.Context, containerID stri
 	stderrWriter := io.MultiWriter(r.stderr(), liveBuf)
 
 	go func() {
-		defer reader.Close()
+		defer func() { _ = reader.Close() }()
 		_, copyErr := stdcopy.StdCopy(stdoutWriter, stderrWriter, reader)
 		errCh <- copyErr
 	}()
@@ -468,7 +469,7 @@ func (r *DockerRunner) removeContainer(containerID string) {
 	if err := r.cli.ContainerRemove(rmCtx, containerID, container.RemoveOptions{Force: true}); err != nil {
 		errOut := r.stderr()
 		ec := term.ColorEnabledWriter(errOut)
-		fmt.Fprintf(errOut, "%s %s: failed to remove container %s: %v\n",
+		_, _ = fmt.Fprintf(errOut, "%s %s: failed to remove container %s: %v\n",
 			term.Tag(ec, "runner"), term.Status(ec, "Warning"), containerID, err)
 	}
 }

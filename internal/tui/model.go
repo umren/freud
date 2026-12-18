@@ -298,7 +298,8 @@ func (m *Model) triggerSelectedFlow() tea.Cmd {
 		wg.Add(1)
 		go func(ch <-chan error) {
 			defer wg.Done()
-			<-ch
+			runErr := <-ch
+			_ = runErr // final run status is persisted to the store and reflected on refresh
 		}(doneCh)
 		return runStartedMsg{runID: runID, name: wf.Name}
 	}

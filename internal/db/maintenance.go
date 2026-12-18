@@ -37,7 +37,7 @@ func (s *Store) GetSettingsByPrefix(ctx context.Context, prefix string) (map[str
 	if err != nil {
 		return nil, fmt.Errorf("query settings: %w", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	out := make(map[string]string)
 	for rows.Next() {
@@ -176,7 +176,7 @@ func (s *Store) ListRunRetentionMeta(ctx context.Context) ([]RunRetentionMeta, e
 	if err != nil {
 		return nil, fmt.Errorf("list run retention metadata: %w", err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 
 	var out []RunRetentionMeta
 	for rows.Next() {
@@ -204,13 +204,13 @@ func (s *Store) DeleteRunsByIDs(ctx context.Context, runIDs []string) (deletedRu
 	if err != nil {
 		return 0, 0, err
 	}
-	defer delTaskStmt.Close()
+	defer func() { _ = delTaskStmt.Close() }()
 
 	delRunStmt, err := tx.PrepareContext(ctx, s.rebind(`DELETE FROM runs WHERE id = ?`))
 	if err != nil {
 		return 0, 0, err
 	}
-	defer delRunStmt.Close()
+	defer func() { _ = delRunStmt.Close() }()
 
 	for _, id := range runIDs {
 		resT, err := delTaskStmt.ExecContext(ctx, id)
@@ -321,7 +321,7 @@ func (s *Store) PruneAuditLogsBefore(ctx context.Context, cutoff time.Time) (int
 	if err != nil {
 		return 0, err
 	}
-	defer stmt.Close()
+	defer func() { _ = stmt.Close() }()
 
 	var deleted int64
 	for _, id := range ids {

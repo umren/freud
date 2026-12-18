@@ -16,7 +16,7 @@ func TestStoreLifecycleAndPragmas(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Open failed: %v", err)
 	}
-	defer store.Close()
+	defer func() { _ = store.Close() }()
 
 	var journalMode string
 	if err := store.db.QueryRow("PRAGMA journal_mode;").Scan(&journalMode); err != nil {
@@ -78,7 +78,7 @@ func TestStoreQueriesAndIncrementalLogs(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Open failed: %v", err)
 	}
-	defer store.Close()
+	defer func() { _ = store.Close() }()
 
 	ctx := context.Background()
 	if err := store.CreateRunWithDefinition(ctx, "r1", "wf-a", `{"name":"wf-a"}`); err != nil {
@@ -154,7 +154,7 @@ func TestStoreParentChildRunsAndKilledStats(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Open failed: %v", err)
 	}
-	defer store.Close()
+	defer func() { _ = store.Close() }()
 
 	ctx := context.Background()
 	if err := store.CreateRun(ctx, "parent-1", "main-flow"); err != nil {
@@ -290,7 +290,7 @@ func TestPostgresStoreIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Open postgres failed: %v", err)
 	}
-	defer store.Close()
+	defer func() { _ = store.Close() }()
 
 	if store.Dialect() != DialectPostgres {
 		t.Fatalf("expected DialectPostgres, got %s", store.Dialect())
@@ -311,7 +311,7 @@ func TestMySQLStoreIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Open mysql/mariadb failed: %v", err)
 	}
-	defer store.Close()
+	defer func() { _ = store.Close() }()
 
 	if store.Dialect() != DialectMySQL {
 		t.Fatalf("expected DialectMySQL, got %s", store.Dialect())
@@ -342,7 +342,7 @@ func TestStoreUsersSessionsAndAudit(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Open failed: %v", err)
 	}
-	defer store.Close()
+	defer func() { _ = store.Close() }()
 
 	runStoreUsersAndAuditChecks(t, store)
 }
@@ -474,7 +474,7 @@ func TestStoreMaintenanceCleanup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer store.Close()
+	defer func() { _ = store.Close() }()
 
 	ctx := context.Background()
 	if err := store.CreateRun(ctx, "run-old", "demo"); err != nil {
@@ -530,7 +530,7 @@ func TestStoreFlowPauseSettings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer store.Close()
+	defer func() { _ = store.Close() }()
 
 	ctx := context.Background()
 	paused, err := store.IsFlowPaused(ctx, "etl.yaml")
@@ -578,7 +578,7 @@ func TestListRunStatusPointsInRange(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer store.Close()
+	defer func() { _ = store.Close() }()
 
 	ctx := context.Background()
 	base := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
@@ -621,7 +621,7 @@ func TestTaskRunOutputsPersistence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer store.Close()
+	defer func() { _ = store.Close() }()
 
 	ctx := context.Background()
 	if err := store.CreateRun(ctx, "run-out", "orders"); err != nil {
@@ -649,7 +649,7 @@ func TestGetLatestRunByWorkflowDeterministicTieBreak(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer store.Close()
+	defer func() { _ = store.Close() }()
 
 	ctx := context.Background()
 	for _, id := range []string{"run-b", "run-a", "run-c"} {
@@ -675,7 +675,7 @@ func TestListRunsPageTimeRangeAndPagination(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer store.Close()
+	defer func() { _ = store.Close() }()
 
 	ctx := context.Background()
 	rows := []struct {

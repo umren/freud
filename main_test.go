@@ -155,7 +155,7 @@ func TestRunMCPWithIOAndTokenAuth(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer store2.Close()
+	defer func() { _ = store2.Close() }()
 	toks, err := store2.ListAPITokens(ctx, "mcp-bot")
 	if err != nil || len(toks) != 1 || !toks[0].LastUsedAt.Valid {
 		t.Fatalf("expected mcp-bot token last_used_at recorded, got %+v err=%v", toks, err)

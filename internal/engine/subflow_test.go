@@ -49,7 +49,7 @@ tasks:
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer store.Close()
+	defer func() { _ = store.Close() }()
 
 	br := &blockingRunner{started: make(chan struct{}, 1)}
 	eng := New(store, br, filepath.Join(tmp, "ws"))

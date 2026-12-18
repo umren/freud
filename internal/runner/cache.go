@@ -12,10 +12,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/containerd/errdefs"
 	"github.com/docker/docker/api/types/build"
 	"github.com/docker/docker/api/types/filters"
 	"github.com/docker/docker/api/types/image"
-	"github.com/docker/docker/client"
 
 	"freud/internal/term"
 	"freud/internal/workflow"
@@ -135,14 +135,14 @@ func (r *DockerRunner) ensureDependencyImage(ctx context.Context, baseImage, bas
 	c := term.ColorEnabledWriter(out)
 	if !r.noCache {
 		if _, err := r.cli.ImageInspect(ctx, cacheTag); err == nil {
-			fmt.Fprintf(out, "%s Using cached dependency image %s\n", term.Tag(c, "runner"), term.Muted(c, cacheTag))
+			_, _ = fmt.Fprintf(out, "%s Using cached dependency image %s\n", term.Tag(c, "runner"), term.Muted(c, cacheTag))
 			return cacheTag, nil
-		} else if !client.IsErrNotFound(err) {
+		} else if !errdefs.IsNotFound(err) {
 			return "", fmt.Errorf("inspect cached image %q: %w", cacheTag, err)
 		}
 	} else {
 		// Remove stale tag before rebuilding so old cache layers do not become dangling.
-		if _, err := r.cli.ImageRemove(ctx, cacheTag, image.RemoveOptions{PruneChildren: true}); err != nil && !client.IsErrNotFound(err) {
+		if _, err := r.cli.ImageRemove(ctx, cacheTag, image.RemoveOptions{PruneChildren: true}); err != nil && !errdefs.IsNotFound(err) {
 			return "", fmt.Errorf("remove existing cached image %q: %w", cacheTag, err)
 		}
 	}
@@ -161,7 +161,7 @@ func (r *DockerRunner) ensureDependencyImage(ctx context.Context, baseImage, bas
 	copy(sortedDeps, task.Dependencies)
 	sort.Strings(sortedDeps)
 
-	fmt.Fprintf(out, "%s Building cached dependency image %s %s...\n",
+	_, _ = fmt.Fprintf(out, "%s Building cached dependency image %s %s...\n",
 		term.Tag(c, "runner"),
 		term.Key(c, cacheTag),
 		term.Muted(c, fmt.Sprintf("(from %s)", baseImage)),
@@ -185,7 +185,7 @@ func (r *DockerRunner) ensureDependencyImage(ctx context.Context, baseImage, bas
 	if err != nil {
 		return "", fmt.Errorf("build cached image %q: %w", cacheTag, err)
 	}
-	defer buildResp.Body.Close()
+	defer func() { _ = buildResp.Body.Close() }()
 
 	if err := displayDockerStream(buildResp.Body, out); err != nil {
 		return "", fmt.Errorf("build cached image %q: %w", cacheTag, err)

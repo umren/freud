@@ -75,7 +75,7 @@ func TestSyncerCloneFlattenPreValidateAndPrune(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer store.Close()
+	defer func() { _ = store.Close() }()
 
 	cfg := config.Default()
 	cfg.FlowsDir = flowsDir
