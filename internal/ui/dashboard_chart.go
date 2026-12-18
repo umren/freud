@@ -48,6 +48,7 @@ type chartBucketView struct {
 	ShowLabel bool
 	LabelX    string
 	Tooltip   string
+	Href      string
 	HitX      string
 	HitWidth  string
 	Success   int
@@ -360,11 +361,16 @@ func buildExecutionChart(spec dashboardRangeSpec, points []db.RunStatusPoint) ex
 			showLabel = false
 		}
 
+		fromDay := startOfLocalDay(b.start)
+		toDay := startOfLocalDay(b.end.Add(-time.Nanosecond))
+		href := fmt.Sprintf("/executions?from=%s&to=%s", fromDay.Format("2006-01-02"), toDay.Format("2006-01-02"))
+
 		buckets = append(buckets, chartBucketView{
 			Label:     b.label,
 			ShowLabel: showLabel,
 			LabelX:    fmt.Sprintf("%.1f", slotLeft+slotW/2.0),
 			Tooltip:   tip,
+			Href:      href,
 			HitX:      fmt.Sprintf("%.1f", slotLeft),
 			HitWidth:  fmt.Sprintf("%.1f", slotW),
 			Success:   b.success,

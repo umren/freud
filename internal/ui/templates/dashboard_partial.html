@@ -54,16 +54,18 @@
         <text x="36" y="{{.LabelY}}" text-anchor="end" class="chart-axis-label">{{.Value}}</text>
       {{end}}
       {{range .Chart.Buckets}}
-        <g class="chart-col">
-          <title>{{.Tooltip}}</title>
-          <rect x="{{.HitX}}" y="{{$.Chart.PlotTop}}" width="{{.HitWidth}}" height="186" class="chart-hit" />
-          {{range .Segments}}
-            <rect x="{{.X}}" y="{{.Y}}" width="{{.Width}}" height="{{.Height}}" rx="2" class="chart-bar {{.Class}}" />
-          {{end}}
-          {{if .ShowLabel}}
-            <text x="{{.LabelX}}" y="222" text-anchor="middle" class="chart-axis-label">{{.Label}}</text>
-          {{end}}
-        </g>
+        <a href="{{.Href}}" class="chart-link">
+          <g class="chart-col">
+            <title>{{.Tooltip}} — click to view executions</title>
+            <rect x="{{.HitX}}" y="{{$.Chart.PlotTop}}" width="{{.HitWidth}}" height="186" class="chart-hit" />
+            {{range .Segments}}
+              <rect x="{{.X}}" y="{{.Y}}" width="{{.Width}}" height="{{.Height}}" rx="2" class="chart-bar {{.Class}}" />
+            {{end}}
+            {{if .ShowLabel}}
+              <text x="{{.LabelX}}" y="222" text-anchor="middle" class="chart-axis-label">{{.Label}}</text>
+            {{end}}
+          </g>
+        </a>
       {{end}}
       {{if not .Chart.HasData}}
         <text x="454" y="114" text-anchor="middle" class="chart-empty-label">No workflow executions in this period</text>

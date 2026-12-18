@@ -125,8 +125,54 @@ type executionsViewData struct {
 	basePageData
 	StatusFilter string
 	Query        string
+	FromDate     string
+	ToDate       string
+	DateLabel    string
+	DateErr      string
 	Runs         []runRowView
 	Pagination   paginationView
+}
+
+func parseDateRangeParams(rawFrom, rawTo string, loc *time.Location) (since, until time.Time, fromStr, toStr string, err error) {
+	if loc == nil {
+		loc = time.Local
+	}
+	fromStr = strings.TrimSpace(rawFrom)
+	toStr = strings.TrimSpace(rawTo)
+
+	if fromStr != "" {
+		d, parseErr := time.ParseInLocation("2006-01-02", fromStr, loc)
+		if parseErr != nil {
+			return time.Time{}, time.Time{}, fromStr, toStr, fmt.Errorf("invalid from date %q (expected YYYY-MM-DD)", fromStr)
+		}
+		since = startOfLocalDay(d)
+	}
+	if toStr != "" {
+		d, parseErr := time.ParseInLocation("2006-01-02", toStr, loc)
+		if parseErr != nil {
+			return time.Time{}, time.Time{}, fromStr, toStr, fmt.Errorf("invalid to date %q (expected YYYY-MM-DD)", toStr)
+		}
+		until = startOfLocalDay(d).AddDate(0, 0, 1)
+	}
+	if !since.IsZero() && !until.IsZero() && !until.After(since) {
+		return time.Time{}, time.Time{}, fromStr, toStr, fmt.Errorf("from date must be on or before to date")
+	}
+	return since, until, fromStr, toStr, nil
+}
+
+func formatDateFilterLabel(fromStr, toStr string) string {
+	switch {
+	case fromStr != "" && toStr != "" && fromStr == toStr:
+		return fromStr
+	case fromStr != "" && toStr != "":
+		return fromStr + " → " + toStr
+	case fromStr != "":
+		return "From " + fromStr
+	case toStr != "":
+		return "Until " + toStr
+	default:
+		return ""
+	}
 }
 
 type taskRunView struct {
@@ -164,7 +210,7 @@ type runSnapshot struct {
 	} `json:"tasks"`
 }
 
-func (s *Server) buildExecutionsData(r *http.Request, statusFilter, searchQuery string, page int) (executionsViewData, error) {
+func (s *Server) buildExecutionsData(r *http.Request, statusFilter, searchQuery, rawFrom, rawTo string, page int) (executionsViewData, error) {
 	ctx := r.Context()
 	statusFilter = strings.ToUpper(strings.TrimSpace(statusFilter))
 	switch statusFilter {
@@ -174,6 +220,14 @@ func (s *Server) buildExecutionsData(r *http.Request, statusFilter, searchQuery 
 	}
 	searchQuery = strings.TrimSpace(searchQuery)
 
+	since, until, fromDate, toDate, dateErr := parseDateRangeParams(rawFrom, rawTo, time.Local)
+	dateErrMsg := ""
+	if dateErr != nil {
+		dateErrMsg = dateErr.Error()
+		since, until = time.Time{}, time.Time{}
+		fromDate, toDate = "", ""
+	}
+
 	stats, err := s.store.GetRunStats(ctx)
 	if err != nil {
 		return executionsViewData{}, err
@@ -181,6 +235,8 @@ func (s *Server) buildExecutionsData(r *http.Request, statusFilter, searchQuery 
 	runs, total, err := s.store.ListRunsPage(ctx, db.RunQuery{
 		Status: statusFilter,
 		Search: searchQuery,
+		Since:  since,
+		Until:  until,
 		Limit:  defaultWebPageSize,
 		Offset: (page - 1) * defaultWebPageSize,
 	})
@@ -195,11 +251,19 @@ func (s *Server) buildExecutionsData(r *http.Request, statusFilter, searchQuery 
 	if searchQuery != "" {
 		params.Set("q", searchQuery)
 	}
+	if fromDate != "" {
+		params.Set("from", fromDate)
+	}
+	if toDate != "" {
+		params.Set("to", toDate)
+	}
 	pg := buildPaginationView("/executions", "/partials/executions", params, page, defaultWebPageSize, total)
 	if pg.Page != page && total > 0 {
 		runs, total, err = s.store.ListRunsPage(ctx, db.RunQuery{
 			Status: statusFilter,
 			Search: searchQuery,
+			Since:  since,
+			Until:  until,
 			Limit:  defaultWebPageSize,
 			Offset: (pg.Page - 1) * defaultWebPageSize,
 		})
@@ -213,6 +277,10 @@ func (s *Server) buildExecutionsData(r *http.Request, statusFilter, searchQuery 
 		basePageData: s.newBaseData(r, "Executions", "executions", stats.Running),
 		StatusFilter: statusFilter,
 		Query:        searchQuery,
+		FromDate:     fromDate,
+		ToDate:       toDate,
+		DateLabel:    formatDateFilterLabel(fromDate, toDate),
+		DateErr:      dateErrMsg,
 		Runs:         toRunRowViews(runs, time.Now()),
 		Pagination:   pg,
 	}, nil
@@ -220,7 +288,7 @@ func (s *Server) buildExecutionsData(r *http.Request, statusFilter, searchQuery 
 
 func (s *Server) handleExecutions(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	data, err := s.buildExecutionsData(r, q.Get("status"), q.Get("q"), parsePageParam(r))
+	data, err := s.buildExecutionsData(r, q.Get("status"), q.Get("q"), q.Get("from"), q.Get("to"), parsePageParam(r))
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -230,7 +298,7 @@ func (s *Server) handleExecutions(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleExecutionsPartial(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	data, err := s.buildExecutionsData(r, q.Get("status"), q.Get("q"), parsePageParam(r))
+	data, err := s.buildExecutionsData(r, q.Get("status"), q.Get("q"), q.Get("from"), q.Get("to"), parsePageParam(r))
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return

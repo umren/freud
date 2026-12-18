@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"freud/internal/auth"
 	"freud/internal/db"
@@ -319,11 +320,19 @@ func (s *Server) handleAPISetFlowPaused(w http.ResponseWriter, r *http.Request, 
 }
 
 func (s *Server) handleAPIExecutions(w http.ResponseWriter, r *http.Request) {
-	page, err := service.ListExecutions(
+	q := r.URL.Query()
+	since, until, _, _, err := parseDateRangeParams(q.Get("from"), q.Get("to"), time.Local)
+	if err != nil {
+		writeAPIError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	page, err := service.ListExecutionsInRange(
 		r.Context(),
 		s.store,
-		r.URL.Query().Get("status"),
-		r.URL.Query().Get("q"),
+		q.Get("status"),
+		q.Get("q"),
+		since,
+		until,
 		parseLimitParam(r, 50, 200),
 		parseIntQueryParam(r, "offset", 0),
 		50,

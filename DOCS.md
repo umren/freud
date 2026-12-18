@@ -381,7 +381,7 @@ curl -s -H "Authorization: Bearer $FREUD_TOKEN" http://localhost:4321/api/v1/flo
 | `GET` | `/api/v1/includes/{path}` | `read` | Read a shared file under `includes/` safely (max 512 KiB, no symlinks/traversal) |
 | `PUT` | `/api/v1/includes/{path}` | **Admin + `write`** | Create/update shared file in `includes/` (`{"content"}`, max 512 KiB; requires `agent_madness=true`, Git sync off) |
 | `DELETE` | `/api/v1/includes/{path}` | **Admin + `write`** | Delete shared file from `includes/` (requires `agent_madness=true`, Git sync off) |
-| `GET` | `/api/v1/executions` | `read` | Stats + paginated runs (`?status=RUNNING\|SUCCESS\|FAILED\|KILLED&q=&limit=50&offset=0`) |
+| `GET` | `/api/v1/executions` | `read` | Stats + paginated runs (`?status=RUNNING\|SUCCESS\|FAILED\|KILLED&q=&from=YYYY-MM-DD&to=YYYY-MM-DD&limit=50&offset=0`) |
 | `GET` | `/api/v1/executions/{id}` | `read` | Run metadata, child subflow runs, and task runs (`?tail_lines=100` optional) |
 | `POST` | `/api/v1/executions/{id}/kill` | `run` | Terminate an active run and record `KILLED` |
 | `GET` | `/api/v1/audit` | `read` | Paginated audit log (`?action=FLOW_RUN&q=&limit=100&offset=0`) |

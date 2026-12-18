@@ -669,3 +669,50 @@ func TestGetLatestRunByWorkflowDeterministicTieBreak(t *testing.T) {
 		t.Fatalf("expected deterministic tie-break run-c, got %q", latest["tie-flow"].ID)
 	}
 }
+
+func TestListRunsPageTimeRangeAndPagination(t *testing.T) {
+	store, err := Open(filepath.Join(t.TempDir(), "range.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+
+	ctx := context.Background()
+	rows := []struct {
+		id string
+		ts string
+	}{
+		{"r-prev", "2026-12-17T23:59:59.999Z"},
+		{"r-start", "2026-12-18T00:00:00Z"},
+		{"r-frac", "2026-12-18T00:00:00.250Z"},
+		{"r-mid", "2026-12-18T12:30:00Z"},
+		{"r-next", "2026-12-19T00:00:00Z"},
+	}
+	for _, row := range rows {
+		if err := store.CreateRun(ctx, row.id, "flow-range"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := store.db.ExecContext(ctx, `UPDATE runs SET created_at = ? WHERE id = ?`, row.ts, row.id); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	since := time.Date(2026, 12, 18, 0, 0, 0, 0, time.UTC)
+	until := time.Date(2026, 12, 19, 0, 0, 0, 0, time.UTC)
+
+	page1, total, err := store.ListRunsPage(ctx, RunQuery{Since: since, Until: until, Limit: 2, Offset: 0})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if total != 3 || len(page1) != 2 || page1[0].ID != "r-mid" || page1[1].ID != "r-frac" {
+		t.Fatalf("unexpected page1: total=%d runs=%+v", total, page1)
+	}
+
+	page2, total2, err := store.ListRunsPage(ctx, RunQuery{Since: since, Until: until, Limit: 2, Offset: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if total2 != 3 || len(page2) != 1 || page2[0].ID != "r-start" {
+		t.Fatalf("unexpected page2: total=%d runs=%+v", total2, page2)
+	}
+}

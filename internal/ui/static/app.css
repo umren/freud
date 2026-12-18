@@ -728,6 +728,10 @@ tbody tr:hover { background: var(--hover-row); }
   font-size: 13px;
 }
 
+.chart-link {
+  cursor: pointer;
+}
+
 .chart-hit {
   fill: transparent;
   transition: fill 0.12s;

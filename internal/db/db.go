@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -731,6 +732,8 @@ func (s *Store) ListRunStatusPointsInRange(ctx context.Context, from, to time.Ti
 type RunQuery struct {
 	Status string
 	Search string
+	Since  time.Time // inclusive lower bound on created_at
+	Until  time.Time // exclusive upper bound on created_at
 	Limit  int
 	Offset int
 }
@@ -764,9 +767,70 @@ func (s *Store) ListRunsPage(ctx context.Context, q RunQuery) ([]RunRecord, int,
 		args = append(args, pat, pat, pat)
 	}
 
+	if !q.Since.IsZero() {
+		low := q.Since.UTC().Add(-14 * time.Hour).Format("2006-01-02T15:04:05")
+		where = append(where, `created_at >= ?`)
+		args = append(args, low)
+	}
+	if !q.Until.IsZero() {
+		high := q.Until.UTC().Add(14*time.Hour).Format("2006-01-02T15:04:05") + "z"
+		where = append(where, `created_at <= ?`)
+		args = append(args, high)
+	}
+
 	whereSQL := ""
 	if len(where) > 0 {
 		whereSQL = ` WHERE ` + strings.Join(where, ` AND `)
+	}
+
+	// When filtering by time bounds, parse timestamps in Go so fractional seconds and non-UTC offsets match [Since, Until) and sort newest-first accurately.
+	if !q.Since.IsZero() || !q.Until.IsZero() {
+		all, err := s.queryRuns(ctx, `SELECT `+runSelectCols+` FROM runs`+whereSQL+` ORDER BY created_at DESC`, args...)
+		if err != nil {
+			return nil, 0, err
+		}
+		type stampedRun struct {
+			rec RunRecord
+			ts  time.Time
+		}
+		matched := make([]stampedRun, 0, len(all))
+		for _, r := range all {
+			ts, err := time.Parse(time.RFC3339Nano, r.CreatedAt)
+			if err != nil {
+				continue
+			}
+			if !q.Since.IsZero() && ts.Before(q.Since) {
+				continue
+			}
+			if !q.Until.IsZero() && !ts.Before(q.Until) {
+				continue
+			}
+			matched = append(matched, stampedRun{rec: r, ts: ts})
+		}
+		sort.SliceStable(matched, func(i, j int) bool {
+			if !matched[i].ts.Equal(matched[j].ts) {
+				return matched[i].ts.After(matched[j].ts)
+			}
+			return matched[i].rec.ID > matched[j].rec.ID
+		})
+		total := len(matched)
+		offset := max(0, q.Offset)
+		limit := q.Limit
+		if offset > 0 && limit <= 0 {
+			limit = 200
+		}
+		if offset >= total {
+			return []RunRecord{}, total, nil
+		}
+		end := total
+		if limit > 0 && offset+limit < end {
+			end = offset + limit
+		}
+		out := make([]RunRecord, 0, end-offset)
+		for _, m := range matched[offset:end] {
+			out = append(out, m.rec)
+		}
+		return out, total, nil
 	}
 
 	var total int

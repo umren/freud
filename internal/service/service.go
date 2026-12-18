@@ -335,6 +335,11 @@ func SetFlowPaused(ctx context.Context, store *db.Store, flowsDir, target string
 
 // ListExecutions validates statusFilter and returns paginated execution rows alongside aggregate stats.
 func ListExecutions(ctx context.Context, store *db.Store, statusFilter, search string, limit, offset, defLimit, maxLimit int) (*ExecutionsPage, error) {
+	return ListExecutionsInRange(ctx, store, statusFilter, search, time.Time{}, time.Time{}, limit, offset, defLimit, maxLimit)
+}
+
+// ListExecutionsInRange validates statusFilter and returns paginated executions within [since, until) alongside aggregate stats.
+func ListExecutionsInRange(ctx context.Context, store *db.Store, statusFilter, search string, since, until time.Time, limit, offset, defLimit, maxLimit int) (*ExecutionsPage, error) {
 	status := strings.ToUpper(strings.TrimSpace(statusFilter))
 	switch status {
 	case "", db.StatusRunning, db.StatusSuccess, db.StatusFailed, db.StatusKilled:
@@ -354,6 +359,8 @@ func ListExecutions(ctx context.Context, store *db.Store, statusFilter, search s
 	runsRaw, total, err := store.ListRunsPage(ctx, db.RunQuery{
 		Status: status,
 		Search: search,
+		Since:  since,
+		Until:  until,
 		Limit:  lim,
 		Offset: offset,
 	})

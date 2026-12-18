@@ -8,18 +8,24 @@
 </div>
 
 <section class="card">
-  <div class="card-head">
-    <h2 class="card-title">Execution History</h2>
-    <form method="get" action="/executions" class="toolbar">
+  <div class="card-head" style="flex-wrap:wrap;gap:10px">
+    <div class="toolbar">
+      <h2 class="card-title">Execution History</h2>
+      {{if .DateLabel}}
+        <span class="badge badge-accent mono">{{.DateLabel}}</span>
+        <a href="/executions" class="btn" style="padding:3px 9px;font-size:11px">Clear dates</a>
+      {{end}}
+    </div>
+    <form method="get" action="/executions" class="toolbar" style="flex-wrap:wrap">
       <input class="input" type="search" name="q" value="{{.Query}}" placeholder="Search run ID, flow, or user..."
              hx-get="/partials/executions"
-             hx-include="[name='status'],[name='q']"
+             hx-include="[name='status'],[name='q'],[name='from'],[name='to']"
              hx-target="#executions-body"
              hx-swap="innerHTML"
              hx-trigger="input changed delay:250ms, search">
       <select class="select" name="status"
               hx-get="/partials/executions"
-              hx-include="[name='status'],[name='q']"
+              hx-include="[name='status'],[name='q'],[name='from'],[name='to']"
               hx-target="#executions-body"
               hx-swap="innerHTML">
         <option value="" {{if eq .StatusFilter ""}}selected{{end}}>All statuses</option>
@@ -28,12 +34,21 @@
         <option value="KILLED" {{if eq .StatusFilter "KILLED"}}selected{{end}}>KILLED</option>
         <option value="RUNNING" {{if eq .StatusFilter "RUNNING"}}selected{{end}}>RUNNING</option>
       </select>
+      <input class="input mono" type="date" name="from" value="{{.FromDate}}" title="From date"
+             style="width:142px"
+             onchange="this.form.submit()">
+      <input class="input mono" type="date" name="to" value="{{.ToDate}}" title="To date"
+             style="width:142px"
+             onchange="this.form.submit()">
     </form>
   </div>
+  {{if .DateErr}}
+    <div class="alert-error" style="margin:12px 18px 0">{{.DateErr}}</div>
+  {{end}}
 
   <div id="executions-body"
        hx-get="/partials/executions"
-       hx-include="[name='status'],[name='q'],[name='page']"
+       hx-include="[name='status'],[name='q'],[name='from'],[name='to'],[name='page']"
        hx-trigger="every 3s"
        hx-swap="innerHTML">
     {{template "executions_table" .}}
