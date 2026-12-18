@@ -186,23 +186,51 @@ func (r *DockerRunner) Close() error {
 	return r.cli.Close()
 }
 
+const liveLogEmitInterval = 200 * time.Millisecond
+
 type liveBuffer struct {
-	mu    sync.Mutex
-	buf   bytes.Buffer
-	onLog func(string)
+	mu       sync.Mutex
+	buf      bytes.Buffer
+	onLog    func(string)
+	lastEmit time.Time
+	dirty    bool
 }
 
 func (lb *liveBuffer) Write(p []byte) (int, error) {
 	lb.mu.Lock()
 	n, err := lb.buf.Write(p)
-	snapshot := lb.buf.String()
-	cb := lb.onLog
+	lb.dirty = true
+	var (
+		snapshot string
+		cb       func(string)
+	)
+	if lb.onLog != nil && (lb.lastEmit.IsZero() || time.Since(lb.lastEmit) >= liveLogEmitInterval) {
+		snapshot = lb.buf.String()
+		cb = lb.onLog
+		lb.lastEmit = time.Now()
+		lb.dirty = false
+	}
 	lb.mu.Unlock()
 
 	if cb != nil {
 		cb(snapshot)
 	}
 	return n, err
+}
+
+func (lb *liveBuffer) Flush() {
+	lb.mu.Lock()
+	if !lb.dirty || lb.onLog == nil {
+		lb.mu.Unlock()
+		return
+	}
+	snapshot := lb.buf.String()
+	cb := lb.onLog
+	lb.lastEmit = time.Now()
+	lb.dirty = false
+	lb.mu.Unlock()
+
+	cb(snapshot)
 }
 
 func (lb *liveBuffer) String() string {
@@ -289,12 +317,13 @@ func (r *DockerRunner) RunTaskStream(ctx context.Context, runID, hostWorkspace s
 	logErrCh := r.streamContainerLogs(ctx, created.ID, liveBuf)
 
 	exitCode, waitErr := r.waitContainer(ctx, created.ID)
-	if waitErr != nil && ctx.Err() != nil {
+	if waitErr != nil {
 		// Stop and remove the running container promptly so log streaming finishes instead of blocking.
 		r.removeContainer(created.ID)
 		containerRemoved = true
 	}
 	logErr := <-logErrCh
+	liveBuf.Flush()
 	logs := liveBuf.String()
 
 	if logErr != nil && waitErr == nil {

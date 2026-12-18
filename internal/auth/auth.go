@@ -171,12 +171,15 @@ func EnsureAdminFromEnv(ctx context.Context, store *db.Store, passwordEnv string
 	return true, nil
 }
 
+const loginLimiterSweepMin = 256
+
 // LoginLimiter provides lightweight in-memory brute-force protection for /login.
 type LoginLimiter struct {
-	mu       sync.Mutex
-	attempts map[string][]time.Time
-	window   time.Duration
-	maxFails int
+	mu        sync.Mutex
+	attempts  map[string][]time.Time
+	window    time.Duration
+	maxFails  int
+	lastSweep time.Time
 }
 
 // NewLoginLimiter creates a rate limiter permitting up to maxFails failures per key within window.
@@ -193,6 +196,7 @@ func (l *LoginLimiter) Allow(key string) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := time.Now()
+	l.maybeSweepLocked(now)
 	l.pruneLocked(key, now)
 	return len(l.attempts[key]) < l.maxFails
 }
@@ -202,6 +206,7 @@ func (l *LoginLimiter) RecordFailure(key string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := time.Now()
+	l.maybeSweepLocked(now)
 	l.pruneLocked(key, now)
 	l.attempts[key] = append(l.attempts[key], now)
 }
@@ -211,6 +216,20 @@ func (l *LoginLimiter) Reset(key string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	delete(l.attempts, key)
+}
+
+func (l *LoginLimiter) maybeSweepLocked(now time.Time) {
+	if len(l.attempts) < loginLimiterSweepMin || (!l.lastSweep.IsZero() && now.Sub(l.lastSweep) < l.window) {
+		return
+	}
+	l.sweepExpiredLocked(now)
+}
+
+func (l *LoginLimiter) sweepExpiredLocked(now time.Time) {
+	l.lastSweep = now
+	for key := range l.attempts {
+		l.pruneLocked(key, now)
+	}
 }
 
 func (l *LoginLimiter) pruneLocked(key string, now time.Time) {

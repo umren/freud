@@ -11,6 +11,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"text/tabwriter"
 	"time"
@@ -341,13 +342,19 @@ func runDreamCmd(args []string) error {
 		}
 	}
 
+	var bgWG sync.WaitGroup
+
 	var gitSyncer *syncer.Syncer
 	if cfg.Sync.Enabled {
 		gitSyncer, err = syncer.New(rt.store, cfg)
 		if err != nil {
 			return err
 		}
-		go gitSyncer.RunPeriodic(ctx)
+		bgWG.Add(1)
+		go func() {
+			defer bgWG.Done()
+			gitSyncer.RunPeriodic(ctx)
+		}()
 		st := gitSyncer.Status()
 		fmt.Printf("%s Git sync enabled (%s @ %s, every %s)\n",
 			term.Tag(c, "sync"),
@@ -359,9 +366,15 @@ func runDreamCmd(args []string) error {
 
 	maintSvc, err := maintenance.New(rt.store, cfg.WorkspacesDir, cfg.Retention, rt.dockerRunner)
 	if err != nil {
+		stop()
+		bgWG.Wait()
 		return err
 	}
-	go maintSvc.RunPeriodic(ctx)
+	bgWG.Add(1)
+	go func() {
+		defer bgWG.Done()
+		maintSvc.RunPeriodic(ctx)
+	}()
 	if cfg.Retention.RunsDays > 0 || cfg.Retention.WorkspacesDays > 0 || cfg.Retention.AuditDays > 0 {
 		fmt.Printf("%s Retention enabled (runs=%dd, workspaces=%dd, audit=%dd, every %s)\n",
 			term.Tag(c, "retention"),
@@ -387,11 +400,17 @@ func runDreamCmd(args []string) error {
 		RunCtx:       ctx,
 	})
 	if err != nil {
+		stop()
+		bgWG.Wait()
 		return err
 	}
 
 	if cfg.Dream.Scheduler {
-		go ui.StartSchedulerWithStore(ctx, rt.eng, rt.store, cfg.FlowsDir)
+		bgWG.Add(1)
+		go func() {
+			defer bgWG.Done()
+			ui.StartSchedulerWithStore(ctx, rt.eng, rt.store, cfg.FlowsDir)
+		}()
 		fmt.Printf("%s Cron scheduler enabled (watching %s)\n", term.Tag(c, "scheduler"), term.Key(c, cfg.FlowsDir+"/"))
 	}
 
@@ -412,6 +431,10 @@ func runDreamCmd(args []string) error {
 
 	select {
 	case err := <-errCh:
+		stop()
+		uiServer.Wait()
+		rt.eng.Wait()
+		bgWG.Wait()
 		return err
 	case <-ctx.Done():
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -419,6 +442,7 @@ func runDreamCmd(args []string) error {
 		err := httpServer.Shutdown(shutdownCtx)
 		uiServer.Wait()
 		rt.eng.Wait()
+		bgWG.Wait()
 		return err
 	}
 }
@@ -446,11 +470,16 @@ func runTUICmd(args []string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	var bgWG sync.WaitGroup
 	if cfg.TUI.Scheduler {
 		sched := ui.NewScheduler(rt.eng, cfg.FlowsDir)
 		sched.SetStore(rt.store)
 		sched.SetOutput(io.Discard, io.Discard)
-		go sched.Run(ctx)
+		bgWG.Add(1)
+		go func() {
+			defer bgWG.Done()
+			sched.Run(ctx)
+		}()
 	}
 
 	err = tui.Run(tui.Config{
@@ -462,6 +491,7 @@ func runTUICmd(args []string) error {
 	})
 	stop()
 	rt.eng.Wait()
+	bgWG.Wait()
 	return err
 }
 

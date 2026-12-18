@@ -112,13 +112,14 @@ func (s *Scheduler) tick(ctx context.Context, now time.Time) {
 
 	var pausedFlows map[string]bool
 	if s.store != nil {
-		if pf, pfErr := s.store.ListPausedFlows(ctx); pfErr != nil {
+		pf, pfErr := s.store.ListPausedFlows(ctx)
+		if pfErr != nil {
 			errOut := s.stderr()
 			ec := term.ColorEnabledWriter(errOut)
-			fmt.Fprintf(errOut, "%s Failed to check paused flows: %v\n", term.Tag(ec, "scheduler"), pfErr)
-		} else {
-			pausedFlows = pf
+			fmt.Fprintf(errOut, "%s Failed to check paused flows (skipping tick): %v\n", term.Tag(ec, "scheduler"), pfErr)
+			return
 		}
+		pausedFlows = pf
 	}
 
 	currentMinute := now.Truncate(time.Minute)

@@ -90,3 +90,18 @@ func TestLoginLimiterAndEnsureAdminFromEnv(t *testing.T) {
 		t.Fatalf("expected second EnsureAdminFromEnv no-op, again=%v err=%v", again, err)
 	}
 }
+
+func TestLoginLimiterSweepsExpiredKeys(t *testing.T) {
+	lim := NewLoginLimiter(2, 20*time.Millisecond)
+	for i := 0; i < loginLimiterSweepMin+10; i++ {
+		lim.RecordFailure(string(rune('a'+(i%26))) + ":" + time.Now().Format("150405.000000000"))
+	}
+	if len(lim.attempts) < loginLimiterSweepMin {
+		t.Fatalf("expected >= %d entries before expiry, got %d", loginLimiterSweepMin, len(lim.attempts))
+	}
+	time.Sleep(35 * time.Millisecond)
+	lim.Allow("fresh-user")
+	if len(lim.attempts) != 0 {
+		t.Fatalf("expected expired keys swept, remaining=%d", len(lim.attempts))
+	}
+}

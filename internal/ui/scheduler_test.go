@@ -152,4 +152,19 @@ func TestSchedulerSkipsPausedFlows(t *testing.T) {
 	if runner.counts["flow-a"] != 1 || runner.counts["flow-b"] != 2 {
 		t.Fatalf("expected flow-a=1 (after resume) and flow-b=2, got %+v", runner.counts)
 	}
+
+	// If DB store is closed/unavailable, scheduler must fail closed (skip tick rather than fire paused flows).
+	if err := store.Close(); err != nil {
+		t.Fatalf("close store: %v", err)
+	}
+	sched.SetOutput(os.Stdout, ioDiscard{})
+	sched.tick(context.Background(), t0.Add(2*time.Minute))
+	sched.Wait()
+	if runner.counts["flow-a"] != 1 || runner.counts["flow-b"] != 2 {
+		t.Fatalf("expected tick skipped when ListPausedFlows fails, got %+v", runner.counts)
+	}
 }
+
+type ioDiscard struct{}
+
+func (ioDiscard) Write(p []byte) (int, error) { return len(p), nil }

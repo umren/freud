@@ -287,3 +287,27 @@ func TestBuildTaskEnvPythonPath(t *testing.T) {
 		t.Fatalf("did not expect PYTHONPATH for JS task")
 	}
 }
+
+func TestLiveBufferThrottlesAndFlushesFinalSnapshot(t *testing.T) {
+	var snapshots []string
+	lb := &liveBuffer{
+		onLog: func(s string) {
+			snapshots = append(snapshots, s)
+		},
+	}
+	for i := 0; i < 100; i++ {
+		if _, err := lb.Write([]byte("line\n")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(snapshots) != 1 {
+		t.Fatalf("expected throttled callbacks (1 initial emit during tight burst), got %d", len(snapshots))
+	}
+	lb.Flush()
+	if len(snapshots) != 2 {
+		t.Fatalf("expected Flush to emit final snapshot, got %d", len(snapshots))
+	}
+	if len(lb.String()) != 500 || snapshots[len(snapshots)-1] != lb.String() {
+		t.Fatalf("expected final snapshot to match complete buffer (len=%d)", len(lb.String()))
+	}
+}
