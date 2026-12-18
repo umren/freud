@@ -5,7 +5,6 @@ import (
 	"sort"
 	"time"
 
-	"freud/internal/cron"
 	"freud/internal/db"
 	"freud/internal/workflow"
 )
@@ -14,6 +13,8 @@ type upcomingScheduleView struct {
 	Name             string
 	FileName         string
 	Cron             string
+	Crons            []string
+	Timezone         string
 	NextRunAt        time.Time
 	NextRunFormatted string
 	StartsIn         string
@@ -73,23 +74,21 @@ func (s *Server) buildDashboardData(r *http.Request) (dashboardViewData, error) 
 			continue
 		}
 		validFlows++
-		if e.Workflow.Cron == "" || pausedFlows[e.FileName] {
+		if !e.Workflow.HasCron() || pausedFlows[e.FileName] {
 			continue
 		}
-		sched, err := cron.Parse(e.Workflow.Cron)
-		if err != nil {
-			continue
-		}
-		next := sched.Next(now)
-		if next.IsZero() {
+		next, ok := e.Workflow.NextRun(now)
+		if !ok {
 			continue
 		}
 		upcoming = append(upcoming, upcomingScheduleView{
 			Name:             e.Workflow.Name,
 			FileName:         e.FileName,
 			Cron:             e.Workflow.Cron,
+			Crons:            e.Workflow.CronExpressions(),
+			Timezone:         e.Workflow.Timezone,
 			NextRunAt:        next,
-			NextRunFormatted: next.Format("2006-01-02 15:04"),
+			NextRunFormatted: formatScheduledNext(next, e.Workflow.Timezone),
 			StartsIn:         formatRelativeDuration(next.Sub(now)),
 		})
 	}

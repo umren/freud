@@ -8,7 +8,8 @@ Workflows are YAML files stored in the configured flows directory (` + "`flows/`
 ## Top-Level Fields
 
 - ` + "`name`" + ` (string, **required**): Non-empty unique workflow identifier.
-- ` + "`cron`" + ` (string, optional): Standard 5-field cron expression or macro (` + "`@hourly`" + `, ` + "`@daily`" + `, ` + "`@weekly`" + `, etc.). Triggers automatically when scheduler is enabled.
+- ` + "`cron`" + ` (string or list of strings, optional): Standard 5-field cron expression(s) or macro(s) (` + "`@hourly`" + `, ` + "`@daily`" + `, ` + "`@weekly`" + `, etc.). Accepts either a single string or a non-empty list of strings (e.g. ` + "`[\"5 5 * * *\", \"5 9 * * *\"]`" + `). Duplicates are deduplicated; if multiple expressions match the same minute, the flow runs once.
+- ` + "`timezone`" + ` (string, optional): IANA timezone name (e.g. ` + "`\"America/Los_Angeles\"`" + `, ` + "`\"Europe/Moscow\"`" + `) used when evaluating ` + "`cron`" + `. Defaults to the Freud process's local time. System tzdata is preferred, with embedded ` + "`time/tzdata`" + ` as fallback; nonexistent spring-forward times are skipped, and fall-back repeated times have distinct UTC minute keys.
 - ` + "`concurrency`" + ` (int, optional, default ` + "`0`" + `): Max concurrent ready tasks executed in parallel within a single run (` + "`0`" + ` = unlimited).
 - ` + "`include`" + ` (list of strings, optional): Relative file or directory paths inside the project/includes directory mounted read-only under ` + "`/includes`" + ` inside every task container. Cannot traverse outside (` + "`..`" + ` rejected).
 - ` + "`tasks`" + ` (list of Task, **required**, at least 1): Execution steps scheduled concurrently once their ` + "`depends_on`" + ` dependencies complete.

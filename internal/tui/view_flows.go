@@ -76,7 +76,7 @@ func (m *Model) renderFlows() string {
 				statusPart = " · " + last.Status
 			}
 			cronPart := ""
-			if e.Workflow.Cron != "" {
+			if e.Workflow.HasCron() {
 				cronPart = " · cron"
 			}
 			pausePart := ""
@@ -110,8 +110,11 @@ func (m *Model) renderFlows() string {
 	} else if entry.Workflow != nil {
 		wf := entry.Workflow
 		cronLabel := "manual"
-		if wf.Cron != "" {
-			cronLabel = wf.Cron
+		if wf.HasCron() {
+			cronLabel = strings.Join(wf.CronExpressions(), ", ")
+			if wf.Timezone != "" {
+				cronLabel += " (" + wf.Timezone + ")"
+			}
 		}
 		if isPaused {
 			cronLabel += " (paused)"

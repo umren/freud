@@ -230,6 +230,8 @@ func (s *Server) handleAPISaveFlow(w http.ResponseWriter, r *http.Request) {
 		"file":        cleanName,
 		"name":        wf.Name,
 		"cron":        wf.Cron,
+		"crons":       wf.CronExpressions(),
+		"timezone":    wf.Timezone,
 		"tasks_count": len(wf.Tasks),
 		"created":     created,
 	})
@@ -895,6 +897,8 @@ func (s *Server) handleAPIValidateFlow(w http.ResponseWriter, r *http.Request) {
 		"valid":       true,
 		"name":        wf.Name,
 		"cron":        wf.Cron,
+		"crons":       wf.CronExpressions(),
+		"timezone":    wf.Timezone,
 		"concurrency": wf.Concurrency,
 		"tasks_count": len(wf.Tasks),
 	})

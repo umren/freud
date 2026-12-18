@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	_ "time/tzdata"
 )
 
 // Schedule represents a parsed 5-field cron expression (minute hour dom month dow).
@@ -32,6 +33,26 @@ var presets = map[string]string{
 // Validate checks whether a cron expression is syntactically valid.
 func Validate(expr string) error {
 	_, err := Parse(expr)
+	return err
+}
+
+// LoadLocation resolves an IANA timezone name into a *time.Location.
+// Empty/whitespace returns time.Local.
+func LoadLocation(tz string) (*time.Location, error) {
+	trimmed := strings.TrimSpace(tz)
+	if trimmed == "" {
+		return time.Local, nil
+	}
+	loc, err := time.LoadLocation(trimmed)
+	if err != nil {
+		return nil, fmt.Errorf("invalid timezone %q: %w", tz, err)
+	}
+	return loc, nil
+}
+
+// ValidateTimezone checks whether tz is empty or a valid IANA timezone name.
+func ValidateTimezone(tz string) error {
+	_, err := LoadLocation(tz)
 	return err
 }
 
@@ -91,24 +112,42 @@ func (s *Schedule) Expr() string {
 	return s.expr
 }
 
-// Next returns the next time strictly after `after` matching the schedule.
+// Matches reports whether t (evaluated in t's own location) matches the cron schedule.
+func (s *Schedule) Matches(t time.Time) bool {
+	return s.months[int(t.Month())] &&
+		s.dayMatches(t) &&
+		s.hours[t.Hour()] &&
+		s.minutes[t.Minute()]
+}
+
+// Next returns the next time strictly after `after` matching the schedule in after's location.
 // Returns the zero Time if no match is found within 4 years.
 func (s *Schedule) Next(after time.Time) time.Time {
-	t := after.Truncate(time.Minute).Add(time.Minute)
+	loc := after.Location()
+	t := after.UTC().Truncate(time.Minute).Add(time.Minute).In(loc)
 	limit := after.AddDate(4, 0, 0)
 
 	for !t.After(limit) {
 		if !s.months[int(t.Month())] {
-			// Advance to the start of the next month.
-			t = time.Date(t.Year(), t.Month()+1, 1, 0, 0, 0, 0, t.Location())
+			next := time.Date(t.Year(), t.Month()+1, 1, 0, 0, 0, 0, loc)
+			if !next.After(t) {
+				t = t.Add(time.Hour)
+			} else {
+				t = next
+			}
 			continue
 		}
 		if !s.dayMatches(t) {
-			t = time.Date(t.Year(), t.Month(), t.Day()+1, 0, 0, 0, 0, t.Location())
+			next := time.Date(t.Year(), t.Month(), t.Day()+1, 0, 0, 0, 0, loc)
+			if !next.After(t) {
+				t = t.Add(time.Hour)
+			} else {
+				t = next
+			}
 			continue
 		}
 		if !s.hours[t.Hour()] {
-			t = time.Date(t.Year(), t.Month(), t.Day(), t.Hour()+1, 0, 0, 0, t.Location())
+			t = t.Add(time.Duration(60-t.Minute()) * time.Minute)
 			continue
 		}
 		if !s.minutes[t.Minute()] {

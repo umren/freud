@@ -168,3 +168,84 @@ func TestSchedulerSkipsPausedFlows(t *testing.T) {
 type ioDiscard struct{}
 
 func (ioDiscard) Write(p []byte) (int, error) { return len(p), nil }
+
+func TestSchedulerMultipleCronsTimezoneAndDST(t *testing.T) {
+	dir := t.TempDir()
+	// Two schedules in America/Los_Angeles plus overlapping */5 on 05:05.
+	multiYAML := `name: multi-tz
+timezone: America/Los_Angeles
+cron:
+  - "5 5 * * *"
+  - "5 9 * * *"
+  - "*/5 * * * *"
+tasks:
+  - id: s1
+    runtime: python
+    script: print(1)
+`
+	if err := os.WriteFile(filepath.Join(dir, "multi.yaml"), []byte(multiYAML), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// Fall-back DST flow: 01:30 occurs twice on 2026-11-01 (08:30Z PDT and 09:30Z PST).
+	dstYAML := `name: dst-fallback
+timezone: America/Los_Angeles
+cron: "30 1 * * *"
+tasks:
+  - id: s1
+    runtime: python
+    script: print(1)
+`
+	if err := os.WriteFile(filepath.Join(dir, "dst.yaml"), []byte(dstYAML), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// Verify UTC 05:05 (which is 21:05 PST previous day) does NOT trigger a PST 05:05/09:05 flow.
+	tzOnlyYAML := `name: tz-only
+timezone: America/Los_Angeles
+cron:
+  - "5 5 * * *"
+  - "5 9 * * *"
+tasks:
+  - id: s1
+    runtime: python
+    script: print(1)
+`
+	if err := os.WriteFile(filepath.Join(dir, "tzonly.yaml"), []byte(tzOnlyYAML), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	runner := newFakeFlowRunner()
+	close(runner.releaseCh)
+	sched := NewScheduler(runner, dir)
+	sched.SetOutput(ioDiscard{}, ioDiscard{})
+
+	// 2026-01-15 05:05Z is 21:05 PST (prev day): must NOT trigger tz-only.
+	sched.tick(context.Background(), time.Date(2026, 1, 15, 5, 5, 10, 0, time.UTC))
+	sched.Wait()
+	// 2026-01-15 13:05Z is 05:05 PST: multi-tz matches both "5 5 * * *" and "*/5 * * * *", must fire once.
+	sched.tick(context.Background(), time.Date(2026, 1, 15, 13, 5, 10, 0, time.UTC))
+	sched.Wait()
+	// 2026-01-15 17:05Z is 09:05 PST: must fire a second time.
+	sched.tick(context.Background(), time.Date(2026, 1, 15, 17, 5, 10, 0, time.UTC))
+	sched.Wait()
+	runner.mu.Lock()
+	multiCount := runner.counts["multi-tz"]
+	tzOnlyCount := runner.counts["tz-only"]
+	runner.mu.Unlock()
+	// 05:05Z matches multi-tz's */5 (1), 13:05Z matches 5 5 & */5 once (2), 17:05Z matches 5 9 & */5 once (3).
+	if multiCount != 3 || tzOnlyCount != 2 {
+		t.Fatalf("expected multi-tz=3 (deduplicated) and tz-only=2 (ignored 05:05Z), got multi=%d tz-only=%d", multiCount, tzOnlyCount)
+	}
+
+	// Fall-back DST repeated wall time: both 08:30Z (01:30 PDT) and 09:30Z (01:30 PST) must fire.
+	sched.tick(context.Background(), time.Date(2026, 11, 1, 8, 30, 5, 0, time.UTC))
+	sched.Wait()
+	sched.tick(context.Background(), time.Date(2026, 11, 1, 9, 30, 5, 0, time.UTC))
+	sched.Wait()
+	runner.mu.Lock()
+	dstCount := runner.counts["dst-fallback"]
+	runner.mu.Unlock()
+	if dstCount != 2 {
+		t.Fatalf("expected dst-fallback=2 (both PDT and PST 01:30), got %d", dstCount)
+	}
+}

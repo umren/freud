@@ -9,7 +9,6 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
-	"freud/internal/cron"
 	"freud/internal/db"
 	"freud/internal/format"
 	"freud/internal/workflow"
@@ -133,23 +132,27 @@ func loadSnapshotCmd(store *db.Store, flowsDir, statusFilter, selectedRunID, aud
 				continue
 			}
 			out.FlowCount++
-			if entry.Workflow.Cron == "" || pausedFlows[entry.FileName] {
+			if !entry.Workflow.HasCron() || pausedFlows[entry.FileName] {
 				continue
 			}
-			sched, err := cron.Parse(entry.Workflow.Cron)
-			if err != nil {
+			next, ok := entry.Workflow.NextRun(now)
+			if !ok {
 				continue
 			}
-			next := sched.Next(now)
-			if next.IsZero() {
-				continue
+			cronLabel := strings.Join(entry.Workflow.CronExpressions(), ", ")
+			if entry.Workflow.Timezone != "" {
+				cronLabel += " " + entry.Workflow.Timezone
+			}
+			nextLabel := next.Format("2006-01-02 15:04")
+			if entry.Workflow.Timezone != "" {
+				nextLabel = next.Format("2006-01-02 15:04 MST")
 			}
 			out.Upcoming = append(out.Upcoming, upcomingSchedule{
 				Name:      entry.Workflow.Name,
 				FileName:  entry.FileName,
-				Cron:      entry.Workflow.Cron,
+				Cron:      cronLabel,
 				NextRunAt: next,
-				NextLabel: next.Format("2006-01-02 15:04"),
+				NextLabel: nextLabel,
 				StartsIn:  format.RelativeDuration(next.Sub(now)),
 			})
 		}

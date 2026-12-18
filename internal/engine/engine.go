@@ -413,9 +413,11 @@ func (e *Engine) finishCanceledRun(runID, workflowName string, ctxErr error) err
 }
 
 type runDefinitionSnapshot struct {
-	Name  string            `json:"name"`
-	Cron  string            `json:"cron,omitempty"`
-	Tasks []taskDefSnapshot `json:"tasks"`
+	Name     string            `json:"name"`
+	Cron     string            `json:"cron,omitempty"`
+	Crons    []string          `json:"crons,omitempty"`
+	Timezone string            `json:"timezone,omitempty"`
+	Tasks    []taskDefSnapshot `json:"tasks"`
 }
 
 type taskDefSnapshot struct {
@@ -428,9 +430,11 @@ type taskDefSnapshot struct {
 
 func marshalWorkflowSnapshot(wf *workflow.Workflow) string {
 	snap := runDefinitionSnapshot{
-		Name:  wf.Name,
-		Cron:  wf.Cron,
-		Tasks: make([]taskDefSnapshot, 0, len(wf.Tasks)),
+		Name:     wf.Name,
+		Cron:     wf.Cron,
+		Crons:    wf.CronExpressions(),
+		Timezone: wf.Timezone,
+		Tasks:    make([]taskDefSnapshot, 0, len(wf.Tasks)),
 	}
 	for _, t := range wf.Tasks {
 		snap.Tasks = append(snap.Tasks, taskDefSnapshot{

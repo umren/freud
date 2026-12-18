@@ -5,10 +5,10 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 	"sync"
 	"time"
 
-	"freud/internal/cron"
 	"freud/internal/db"
 	"freud/internal/engine"
 	"freud/internal/term"
@@ -122,18 +122,15 @@ func (s *Scheduler) tick(ctx context.Context, now time.Time) {
 		pausedFlows = pf
 	}
 
-	currentMinute := now.Truncate(time.Minute)
-	minuteKey := currentMinute.Format("2006-01-02T15:04")
+	// Evaluate and deduplicate in UTC so fall-back DST repeated wall times get distinct minute keys.
+	currentMinute := now.UTC().Truncate(time.Minute)
+	minuteKey := currentMinute.Format("2006-01-02T15:04Z")
 
 	for _, entry := range entries {
-		if entry.Workflow == nil || entry.Workflow.Cron == "" || pausedFlows[entry.FileName] {
+		if entry.Workflow == nil || !entry.Workflow.HasCron() || pausedFlows[entry.FileName] {
 			continue
 		}
-		sched, err := cron.Parse(entry.Workflow.Cron)
-		if err != nil {
-			continue
-		}
-		if !sched.Next(currentMinute.Add(-time.Second)).Equal(currentMinute) {
+		if !entry.Workflow.MatchesCron(currentMinute) {
 			continue
 		}
 
@@ -172,10 +169,14 @@ func (s *Scheduler) tick(ctx context.Context, now time.Time) {
 
 			out := s.stdout()
 			c := term.ColorEnabledWriter(out)
+			cronLabel := strings.Join(wf.CronExpressions(), ", ")
+			if wf.Timezone != "" {
+				cronLabel += " " + wf.Timezone
+			}
 			fmt.Fprintf(out, "%s Triggering scheduled flow %s %s\n",
 				term.Tag(c, "scheduler"),
 				term.Key(c, fmt.Sprintf("%q", wf.Name)),
-				term.Muted(c, fmt.Sprintf("(cron=%q)", wf.Cron)),
+				term.Muted(c, fmt.Sprintf("(cron=%q)", cronLabel)),
 			)
 			runCtx := engine.WithTriggeredBy(ctx, "cron")
 			if _, runErr := s.runner.Run(runCtx, wf); runErr != nil {

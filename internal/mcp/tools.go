@@ -605,6 +605,8 @@ func (s *Server) toolValidateFlow(_ context.Context, raw json.RawMessage) (any, 
 		"valid":       true,
 		"name":        wf.Name,
 		"cron":        wf.Cron,
+		"crons":       wf.CronExpressions(),
+		"timezone":    wf.Timezone,
 		"concurrency": wf.Concurrency,
 		"tasks_count": len(wf.Tasks),
 	}, nil
@@ -718,6 +720,8 @@ func (s *Server) toolSaveFlow(ctx context.Context, raw json.RawMessage) (any, er
 		"file":        cleanName,
 		"name":        wf.Name,
 		"cron":        wf.Cron,
+		"crons":       wf.CronExpressions(),
+		"timezone":    wf.Timezone,
 		"tasks_count": len(wf.Tasks),
 		"created":     created,
 	}, nil

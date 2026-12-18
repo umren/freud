@@ -1,6 +1,6 @@
 # Freud Technical Reference (`DOCS.md`)
 
-Complete technical reference for **Freud v1.3** — **production-ready** and already used in live projects. Covers configuration, CLI, YAML DAG specification, Dream Web UI, REST API v1, scoped Bearer tokens, `agent_madness`, MCP server, Git sync, retention/maintenance, and database backends.
+Complete technical reference for **Freud v1.4** — **production-ready** and already used in live projects. Covers configuration, CLI, YAML DAG specification, Dream Web UI, REST API v1, scoped Bearer tokens, `agent_madness`, MCP server, Git sync, retention/maintenance, and database backends.
 
 > Looking for the quick overview? See [`README.md`](README.md).  
 > Using an AI coding agent? See [`AGENTS.md`](AGENTS.md).
@@ -229,7 +229,8 @@ vacuum_sqlite = false
 
 ```yaml
 name: my-pipeline
-cron: "0 */6 * * *"           # optional 5-field cron expression (or @hourly, @daily, etc.)
+cron: "0 */6 * * *"           # optional string or list of 5-field cron expressions (e.g. ["5 5 * * *", "5 9 * * *"])
+timezone: America/Los_Angeles # optional IANA timezone for cron evaluation (defaults to host local time)
 concurrency: 4                # optional max parallel tasks per run (0 = unlimited)
 include:                      # optional workflow-wide read-only files/dirs mounted under /includes
   - includes/shared.py
@@ -366,11 +367,11 @@ curl -s -H "Authorization: Bearer $FREUD_TOKEN" http://localhost:4321/api/v1/flo
 | `GET` | `/api/v1/me` | `read` | Current authenticated user (`username`, `is_admin`, `created_at`) |
 | `GET` | `/api/v1/context` | `read` | `.env` variable **names** only, counts, `agent_madness` / `writable_*` flags, sync status |
 | `GET` | `/api/v1/spec` | `read` | Canonical workflow YAML specification (`?format=raw` for Markdown) |
-| `GET` | `/api/v1/flows` | `read` | List discovered workflows in `flows/` with cron schedule, `paused` flag, `concurrency`, and latest run |
+| `GET` | `/api/v1/flows` | `read` | List discovered workflows in `flows/` with cron schedule (`cron`, `crons`, `timezone`), `paused` flag, `concurrency`, and latest run |
 | `POST` | `/api/v1/flows/validate` | `read` | Validate a workflow YAML draft (`{"yaml"}`) without saving to disk |
 | `GET` | `/api/v1/flows/sync` | `read` | Current Git sync status, branch, commit SHA, and last error |
 | `POST` | `/api/v1/flows/sync` | `run` | Trigger Git repository sync immediately |
-| `GET` | `/api/v1/flows/{file}` | `read` | Flow details (`paused`, `concurrency`, task `when`/`if`/`timeout`/`retries`/`retry_delay`/`outputs`), raw YAML, and recent runs |
+| `GET` | `/api/v1/flows/{file}` | `read` | Flow details (`cron`, `crons`, `timezone`, `paused`, `concurrency`, task `when`/`if`/`timeout`/`retries`/`retry_delay`/`outputs`), raw YAML, and recent runs |
 | `PUT` | `/api/v1/flows/{file}` | **Admin + `write`** | Create/update flat `.yaml`/`.yml` flow (`{"yaml"}`, validated before atomic write; requires `agent_madness=true`, Git sync off) |
 | `DELETE` | `/api/v1/flows/{file}` | **Admin + `write`** | Delete flow YAML file (requires `agent_madness=true`, Git sync off) |
 | `POST` | `/api/v1/flows/{file}/run` | `run` | Start workflow asynchronously (`202 Accepted` with `run_id`; optional body `{"env": {"KEY":"VAL"}}`; still works while paused) |

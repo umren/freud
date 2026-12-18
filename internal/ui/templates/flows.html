@@ -143,8 +143,11 @@
           <td class="mono muted">{{.FileName}}</td>
           <td class="mono">{{.TaskCount}}</td>
           <td>
-            {{if .Cron}}
-              <span class="badge badge-accent mono">{{.Cron}}</span>
+            {{if .Crons}}
+              <div style="display:flex;flex-wrap:wrap;gap:4px;align-items:center">
+                {{range .Crons}}<span class="badge badge-accent mono">{{.}}</span>{{end}}
+                {{if .Timezone}}<span class="badge badge-neutral mono" title="Cron timezone">{{.Timezone}}</span>{{end}}
+              </div>
             {{else}}
               <span class="muted">manual</span>
             {{end}}

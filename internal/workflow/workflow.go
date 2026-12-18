@@ -28,10 +28,145 @@ const (
 type Workflow struct {
 	Name        string   `yaml:"name"`
 	Cron        string   `yaml:"cron,omitempty"`
+	Crons       []string `yaml:"-"`
+	Timezone    string   `yaml:"timezone,omitempty"`
 	Concurrency int      `yaml:"concurrency,omitempty"`
 	Include     []string `yaml:"include,omitempty"`
 	Tasks       []Task   `yaml:"tasks"`
 	BaseDir     string   `yaml:"-"`
+}
+
+// UnmarshalYAML allows `cron` to be either a single string or a list of cron expression strings.
+func (w *Workflow) UnmarshalYAML(value *yaml.Node) error {
+	type rawWorkflow struct {
+		Name        string    `yaml:"name"`
+		Cron        yaml.Node `yaml:"cron,omitempty"`
+		Timezone    string    `yaml:"timezone,omitempty"`
+		Concurrency int       `yaml:"concurrency,omitempty"`
+		Include     []string  `yaml:"include,omitempty"`
+		Tasks       []Task    `yaml:"tasks"`
+	}
+	var raw rawWorkflow
+	if err := value.Decode(&raw); err != nil {
+		return err
+	}
+	w.Name = raw.Name
+	w.Timezone = raw.Timezone
+	w.Concurrency = raw.Concurrency
+	w.Include = raw.Include
+	w.Tasks = raw.Tasks
+	w.Cron = ""
+	w.Crons = nil
+
+	if raw.Cron.Kind == 0 || raw.Cron.Tag == "!!null" {
+		return nil
+	}
+	switch raw.Cron.Kind {
+	case yaml.ScalarNode:
+		var expr string
+		if err := raw.Cron.Decode(&expr); err != nil {
+			return fmt.Errorf("cron must be a string or a list of strings: %w", err)
+		}
+		if trimmed := strings.TrimSpace(expr); trimmed != "" {
+			w.Cron = trimmed
+			w.Crons = []string{trimmed}
+		}
+	case yaml.SequenceNode:
+		if len(raw.Cron.Content) == 0 {
+			return fmt.Errorf("cron list must not be empty")
+		}
+		crons := make([]string, 0, len(raw.Cron.Content))
+		for i, item := range raw.Cron.Content {
+			if item.Kind != yaml.ScalarNode || item.Tag != "!!str" {
+				return fmt.Errorf("cron[%d] must be a string", i)
+			}
+			trimmed := strings.TrimSpace(item.Value)
+			if trimmed == "" {
+				return fmt.Errorf("cron[%d] must not be empty", i)
+			}
+			crons = append(crons, trimmed)
+		}
+		w.Crons = crons
+		w.Cron = crons[0]
+	default:
+		return fmt.Errorf("cron must be a string or a list of strings")
+	}
+	return nil
+}
+
+// CronExpressions returns all normalized cron expressions configured on the workflow.
+func (w *Workflow) CronExpressions() []string {
+	if len(w.Crons) > 0 {
+		out := make([]string, len(w.Crons))
+		copy(out, w.Crons)
+		return out
+	}
+	if trimmed := strings.TrimSpace(w.Cron); trimmed != "" {
+		return []string{trimmed}
+	}
+	return nil
+}
+
+// HasCron reports whether the workflow has at least one cron trigger.
+func (w *Workflow) HasCron() bool {
+	return len(w.Crons) > 0 || strings.TrimSpace(w.Cron) != ""
+}
+
+// Location resolves the workflow's IANA timezone, falling back to time.Local when unset.
+func (w *Workflow) Location() (*time.Location, error) {
+	return cron.LoadLocation(w.Timezone)
+}
+
+// NextRun returns the earliest scheduled run time strictly after `after` across all cron expressions
+// evaluated in the workflow's timezone. The returned time carries that timezone's *time.Location.
+func (w *Workflow) NextRun(after time.Time) (time.Time, bool) {
+	exprs := w.CronExpressions()
+	if len(exprs) == 0 {
+		return time.Time{}, false
+	}
+	loc, err := w.Location()
+	if err != nil {
+		return time.Time{}, false
+	}
+	afterInLoc := after.In(loc)
+	var earliest time.Time
+	for _, expr := range exprs {
+		sched, err := cron.Parse(expr)
+		if err != nil {
+			continue
+		}
+		next := sched.Next(afterInLoc)
+		if !next.IsZero() && (earliest.IsZero() || next.Before(earliest)) {
+			earliest = next
+		}
+	}
+	if earliest.IsZero() {
+		return time.Time{}, false
+	}
+	return earliest, true
+}
+
+// MatchesCron reports whether any cron expression on the workflow matches `at` in the workflow's timezone.
+func (w *Workflow) MatchesCron(at time.Time) bool {
+	exprs := w.CronExpressions()
+	if len(exprs) == 0 {
+		return false
+	}
+	loc, err := w.Location()
+	if err != nil {
+		return false
+	}
+	localAt := at.In(loc)
+	for _, expr := range exprs {
+		sched, err := cron.Parse(expr)
+		if err != nil {
+			continue
+		}
+		if sched.Matches(localAt) {
+			return true
+		}
+	}
+	return false
 }
 
 // WorkflowEntry describes a workflow YAML file discovered in a flows directory.
@@ -140,11 +275,29 @@ func (w *Workflow) Validate() error {
 	if strings.TrimSpace(w.Name) == "" {
 		return fmt.Errorf("workflow name must not be empty")
 	}
-	w.Cron = strings.TrimSpace(w.Cron)
-	if w.Cron != "" {
-		if err := cron.Validate(w.Cron); err != nil {
-			return fmt.Errorf("workflow %q: %w", w.Name, err)
+	w.Timezone = strings.TrimSpace(w.Timezone)
+	if err := cron.ValidateTimezone(w.Timezone); err != nil {
+		return fmt.Errorf("workflow %q: %w", w.Name, err)
+	}
+	rawCrons := w.CronExpressions()
+	if len(rawCrons) > 0 {
+		seen := make(map[string]bool, len(rawCrons))
+		normalized := make([]string, 0, len(rawCrons))
+		for _, expr := range rawCrons {
+			expr = strings.TrimSpace(expr)
+			if err := cron.Validate(expr); err != nil {
+				return fmt.Errorf("workflow %q: %w", w.Name, err)
+			}
+			if !seen[expr] {
+				seen[expr] = true
+				normalized = append(normalized, expr)
+			}
 		}
+		w.Crons = normalized
+		w.Cron = normalized[0]
+	} else {
+		w.Crons = nil
+		w.Cron = ""
 	}
 	if w.Concurrency < 0 {
 		return fmt.Errorf("workflow %q concurrency must be >= 0", w.Name)

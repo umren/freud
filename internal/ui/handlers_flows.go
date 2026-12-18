@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"freud/internal/auth"
-	"freud/internal/cron"
 	"freud/internal/engine"
 	"freud/internal/env"
 	"freud/internal/service"
@@ -23,6 +22,8 @@ type flowRowView struct {
 	FileName      string
 	Name          string
 	Cron          string
+	Crons         []string
+	Timezone      string
 	Paused        bool
 	NextRun       string
 	StartsIn      string
@@ -59,8 +60,17 @@ type flowDetailItem struct {
 	FileName  string
 	FilePath  string
 	Cron      string
+	Crons     []string
+	Timezone  string
 	TaskCount int
 	RawYAML   string
+}
+
+func formatScheduledNext(next time.Time, tz string) string {
+	if tz != "" {
+		return next.Format("2006-01-02 15:04 MST")
+	}
+	return next.Format("2006-01-02 15:04")
 }
 
 type flowDetailViewData struct {
@@ -149,14 +159,14 @@ func (s *Server) buildFlowsViewData(r *http.Request) (flowsViewData, error) {
 		row.Name = wf.Name
 		row.TaskCount = len(wf.Tasks)
 		row.Cron = wf.Cron
-		row.SearchKey = strings.ToLower(wf.Name + " " + e.FileName + " " + wf.Cron)
+		row.Crons = wf.CronExpressions()
+		row.Timezone = wf.Timezone
+		row.SearchKey = strings.ToLower(wf.Name + " " + e.FileName + " " + strings.Join(row.Crons, " ") + " " + wf.Timezone)
 
-		if wf.Cron != "" && !paused {
-			if sched, err := cron.Parse(wf.Cron); err == nil {
-				if next := sched.Next(now); !next.IsZero() {
-					row.NextRun = next.Format("2006-01-02 15:04")
-					row.StartsIn = formatRelativeDuration(next.Sub(now))
-				}
+		if wf.HasCron() && !paused {
+			if next, ok := wf.NextRun(now); ok {
+				row.NextRun = formatScheduledNext(next, wf.Timezone)
+				row.StartsIn = formatRelativeDuration(next.Sub(now))
 			}
 		}
 
@@ -302,12 +312,10 @@ func (s *Server) buildFlowDetailViewData(r *http.Request, matched *workflow.Work
 
 	now := time.Now()
 	nextRun, startsIn := "", ""
-	if matched.Workflow.Cron != "" && !paused {
-		if sched, err := cron.Parse(matched.Workflow.Cron); err == nil {
-			if next := sched.Next(now); !next.IsZero() {
-				nextRun = next.Format("2006-01-02 15:04")
-				startsIn = formatRelativeDuration(next.Sub(now))
-			}
+	if matched.Workflow.HasCron() && !paused {
+		if next, ok := matched.Workflow.NextRun(now); ok {
+			nextRun = formatScheduledNext(next, matched.Workflow.Timezone)
+			startsIn = formatRelativeDuration(next.Sub(now))
 		}
 	}
 
@@ -335,6 +343,8 @@ func (s *Server) buildFlowDetailViewData(r *http.Request, matched *workflow.Work
 			FileName:  matched.FileName,
 			FilePath:  matched.FilePath,
 			Cron:      matched.Workflow.Cron,
+			Crons:     matched.Workflow.CronExpressions(),
+			Timezone:  matched.Workflow.Timezone,
 			TaskCount: len(matched.Workflow.Tasks),
 			RawYAML:   normYAML,
 		},

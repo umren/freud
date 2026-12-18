@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestParseAndTopologicalOrder(t *testing.T) {
@@ -449,5 +450,80 @@ tasks:
 	}
 	if _, err := EvalConditionWithOutputs(`${outputs.extract.files.orders} > 0`, env, outs); err == nil {
 		t.Fatalf("expected error comparing non-numeric string with '>'")
+	}
+}
+
+func TestWorkflowCronListAndTimezone(t *testing.T) {
+	multiYAML := `
+name: multi-cron
+timezone: America/Los_Angeles
+cron:
+  - "5 5 * * *"
+  - "5 9 * * *"
+  - "5 5 * * *"
+tasks:
+  - id: s1
+    runtime: python
+    script: print(1)
+`
+	wf, err := Parse([]byte(multiYAML))
+	if err != nil {
+		t.Fatalf("Parse valid multi-cron failed: %v", err)
+	}
+	if wf.Timezone != "America/Los_Angeles" {
+		t.Fatalf("unexpected timezone: %q", wf.Timezone)
+	}
+	exprs := wf.CronExpressions()
+	if len(exprs) != 2 || exprs[0] != "5 5 * * *" || exprs[1] != "5 9 * * *" || wf.Cron != "5 5 * * *" {
+		t.Fatalf("expected deduplicated crons [5 5, 5 9], got Cron=%q Crons=%v", wf.Cron, exprs)
+	}
+
+	// Verify NextRun picks the earliest trigger in America/Los_Angeles.
+	la, err := time.LoadLocation("America/Los_Angeles")
+	if err != nil {
+		t.Fatal(err)
+	}
+	after := time.Date(2026, 1, 15, 6, 0, 0, 0, la)
+	next, ok := wf.NextRun(after)
+	want := time.Date(2026, 1, 15, 9, 5, 0, 0, la)
+	if !ok || !next.Equal(want) {
+		t.Fatalf("NextRun got (%v, %v), want %v", next, ok, want)
+	}
+	if !wf.MatchesCron(time.Date(2026, 1, 15, 13, 5, 0, 0, time.UTC)) {
+		t.Fatalf("expected 13:05Z (05:05 PST) to match")
+	}
+	if wf.MatchesCron(time.Date(2026, 1, 15, 5, 5, 0, 0, time.UTC)) {
+		t.Fatalf("expected 05:05Z (21:05 PST prev day) NOT to match")
+	}
+
+	// Single string cron + timezone still works.
+	singleYAML := `
+name: single-cron
+timezone: Europe/Moscow
+cron: "0 9 * * *"
+tasks:
+  - id: s1
+    runtime: python
+    script: print(1)
+`
+	swf, err := Parse([]byte(singleYAML))
+	if err != nil || swf.Cron != "0 9 * * *" || len(swf.CronExpressions()) != 1 || swf.Timezone != "Europe/Moscow" {
+		t.Fatalf("single cron+tz parse failed: wf=%+v err=%v", swf, err)
+	}
+
+	invalidCases := []struct {
+		name string
+		yaml string
+	}{
+		{"invalid timezone", "name: x\ntimezone: Bad/Zone\ncron: \"0 9 * * *\"\ntasks:\n  - id: t\n    runtime: python\n    script: print(1)\n"},
+		{"empty cron list", "name: x\ncron: []\ntasks:\n  - id: t\n    runtime: python\n    script: print(1)\n"},
+		{"non-string cron item", "name: x\ncron: [123]\ntasks:\n  - id: t\n    runtime: python\n    script: print(1)\n"},
+		{"map cron", "name: x\ncron:\n  expr: \"0 9 * * *\"\ntasks:\n  - id: t\n    runtime: python\n    script: print(1)\n"},
+		{"bad expr in list", "name: x\ncron: [\"0 9 * * *\", \"bad\"]\ntasks:\n  - id: t\n    runtime: python\n    script: print(1)\n"},
+	}
+	for _, tc := range invalidCases {
+		if _, err := Parse([]byte(tc.yaml)); err == nil {
+			t.Fatalf("expected parse error for %s, got nil", tc.name)
+		}
 	}
 }

@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"freud/internal/cron"
 	"freud/internal/db"
 	"freud/internal/workflow"
 )
@@ -30,6 +29,8 @@ type FlowSummary struct {
 	File        string     `json:"file"`
 	Name        string     `json:"name,omitempty"`
 	Cron        string     `json:"cron,omitempty"`
+	Crons       []string   `json:"crons,omitempty"`
+	Timezone    string     `json:"timezone,omitempty"`
 	Paused      bool       `json:"paused"`
 	Concurrency int        `json:"concurrency,omitempty"`
 	NextRun     string     `json:"next_run,omitempty"`
@@ -60,6 +61,8 @@ type FlowDetail struct {
 	File        string      `json:"file"`
 	Name        string      `json:"name"`
 	Cron        string      `json:"cron,omitempty"`
+	Crons       []string    `json:"crons,omitempty"`
+	Timezone    string      `json:"timezone,omitempty"`
 	Paused      bool        `json:"paused"`
 	Concurrency int         `json:"concurrency,omitempty"`
 	NextRun     string      `json:"next_run,omitempty"`
@@ -183,16 +186,12 @@ func FindFlow(flowsDir, target string, allowByName bool) (*workflow.WorkflowEntr
 	return nil, fmt.Errorf("%w: %q", ErrFlowNotFound, target)
 }
 
-func nextCronUTC(expr string, now time.Time) string {
-	if expr == "" {
+func nextFlowRunUTC(wf *workflow.Workflow, now time.Time) string {
+	if wf == nil || !wf.HasCron() {
 		return ""
 	}
-	sched, err := cron.Parse(expr)
-	if err != nil {
-		return ""
-	}
-	next := sched.Next(now)
-	if next.IsZero() {
+	next, ok := wf.NextRun(now)
+	if !ok {
 		return ""
 	}
 	return next.UTC().Format(time.RFC3339)
@@ -226,10 +225,12 @@ func ListFlows(ctx context.Context, store *db.Store, flowsDir string) ([]FlowSum
 		wf := e.Workflow
 		item.Name = wf.Name
 		item.Cron = wf.Cron
+		item.Crons = wf.CronExpressions()
+		item.Timezone = wf.Timezone
 		item.Concurrency = wf.Concurrency
 		item.TasksCount = len(wf.Tasks)
 		if !paused {
-			item.NextRun = nextCronUTC(wf.Cron, now)
+			item.NextRun = nextFlowRunUTC(wf, now)
 		}
 		if last, ok := latestRuns[wf.Name]; ok {
 			v := ToExecution(last)
@@ -285,13 +286,15 @@ func GetFlowDetail(ctx context.Context, store *db.Store, flowsDir, target string
 
 	nextRun := ""
 	if !paused {
-		nextRun = nextCronUTC(matched.Workflow.Cron, time.Now())
+		nextRun = nextFlowRunUTC(matched.Workflow, time.Now())
 	}
 
 	return &FlowDetail{
 		File:        matched.FileName,
 		Name:        matched.Workflow.Name,
 		Cron:        matched.Workflow.Cron,
+		Crons:       matched.Workflow.CronExpressions(),
+		Timezone:    matched.Workflow.Timezone,
 		Paused:      paused,
 		Concurrency: matched.Workflow.Concurrency,
 		NextRun:     nextRun,

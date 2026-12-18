@@ -92,7 +92,12 @@
         {{range .Upcoming}}
         <tr>
           <td><a href="/flows/{{.FileName}}"><strong>{{.Name}}</strong></a></td>
-          <td><span class="badge badge-accent mono">{{.Cron}}</span></td>
+          <td>
+            <div style="display:flex;flex-wrap:wrap;gap:4px;align-items:center">
+              {{range .Crons}}<span class="badge badge-accent mono">{{.}}</span>{{end}}
+              {{if .Timezone}}<span class="badge badge-neutral mono" title="Cron timezone">{{.Timezone}}</span>{{end}}
+            </div>
+          </td>
           <td class="mono muted">{{.NextRunFormatted}}</td>
           <td class="mono">{{.StartsIn}}</td>
         </tr>

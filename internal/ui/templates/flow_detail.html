@@ -6,8 +6,8 @@
     <h1 class="page-title">{{.Flow.Name}} {{if .Paused}}<span class="badge badge-killed" style="vertical-align:middle;margin-left:6px">PAUSED</span>{{end}}</h1>
     <p class="page-sub">
       File: <span class="mono">{{.Flow.FilePath}}</span>
-      {{if .Flow.Cron}}
-        · Cron: <span class="badge badge-accent mono">{{.Flow.Cron}}</span>
+      {{if .Flow.Crons}}
+        · Cron: {{range .Flow.Crons}}<span class="badge badge-accent mono" style="margin-right:4px">{{.}}</span>{{end}}{{if .Flow.Timezone}}<span class="badge badge-neutral mono" title="Cron timezone">{{.Flow.Timezone}}</span>{{end}}
         {{if .Paused}}
           · Schedule: <span class="badge badge-killed">paused (manual runs allowed)</span>
         {{else if .NextRun}}
