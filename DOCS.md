@@ -354,7 +354,7 @@ curl -s -H "Authorization: Bearer $FREUD_TOKEN" http://localhost:4321/api/v1/flo
   - `400 Bad Request` — invalid JSON, invalid filename/path, invalid YAML (`PUT`), or invalid per-run env key
   - `401 Unauthorized` — missing, invalid, or revoked Bearer token / session cookie
   - `403 Forbidden` — admin role required, insufficient token scope, or `agent_madness` disabled
-  - `409 Conflict` — initial `/setup` pending, or write blocked because `[sync].enabled = true`
+  - `409 Conflict` — initial `/setup` pending, write blocked because `[sync].enabled = true`, or file conflict (`service.ErrConflict`: duplicate create or stale `base_sha256` version)
   - `422 Unprocessable Entity` — validation failure on `POST /api/v1/flows/validate` or failed Git sync
 - When `--no-auth` is enabled, endpoints work locally without credentials (except `/api/v1/tokens`, which requires auth to be enabled).
 
@@ -370,7 +370,7 @@ curl -s -H "Authorization: Bearer $FREUD_TOKEN" http://localhost:4321/api/v1/flo
 | `POST` | `/api/v1/flows/validate` | `read` | Validate a workflow YAML draft (`{"yaml"}`) without saving to disk |
 | `GET` | `/api/v1/flows/sync` | `read` | Current Git sync status, branch, commit SHA, and last error |
 | `POST` | `/api/v1/flows/sync` | `run` | Trigger Git repository sync immediately |
-| `GET` | `/api/v1/flows/{file}` | `read` | Flow details (`paused`, `concurrency`, task `when`/`if`/`timeout`/`retries`/`retry_delay`), raw YAML, and recent runs |
+| `GET` | `/api/v1/flows/{file}` | `read` | Flow details (`paused`, `concurrency`, task `when`/`if`/`timeout`/`retries`/`retry_delay`/`outputs`), raw YAML, and recent runs |
 | `PUT` | `/api/v1/flows/{file}` | **Admin + `write`** | Create/update flat `.yaml`/`.yml` flow (`{"yaml"}`, validated before atomic write; requires `agent_madness=true`, Git sync off) |
 | `DELETE` | `/api/v1/flows/{file}` | **Admin + `write`** | Delete flow YAML file (requires `agent_madness=true`, Git sync off) |
 | `POST` | `/api/v1/flows/{file}/run` | `run` | Start workflow asynchronously (`202 Accepted` with `run_id`; optional body `{"env": {"KEY":"VAL"}}`; still works while paused) |
@@ -393,6 +393,7 @@ curl -s -H "Authorization: Bearer $FREUD_TOKEN" http://localhost:4321/api/v1/flo
 | `GET` | `/api/v1/maintenance` | `read` | Storage metrics and active retention policy |
 | `POST` | `/api/v1/maintenance/cleanup` | **Admin + `write`** | Trigger age-based retention cleanup immediately |
 | `POST` | `/webhooks/sync` | Webhook Secret | Trigger Git sync from GitHub/Gitea/GitLab push webhooks |
+| `POST` | `/mcp` | `read` (`run`/`write` per tool) | Streamable HTTP MCP JSON-RPC 2.0 endpoint for remote AI agents |
 
 ### Quick `curl` Examples
 
